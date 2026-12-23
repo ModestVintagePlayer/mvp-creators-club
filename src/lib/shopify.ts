@@ -20,6 +20,8 @@ type ShopifyProductNode = {
       inventoryQuantity: number | null;
       availableForSale: boolean;
       selectedOptions?: { name: string; value: string }[];
+      price?: string | null;
+      compareAtPrice?: string | null;
     }[];
   };
 };
@@ -236,7 +238,7 @@ async function fetchLiveProducts(): Promise<CatalogProduct[]> {
             id title handle status totalInventory productType tags
             featuredMedia { preview { image { url altText } } }
             options(first: 5) { name values }
-            variants(first: 50) { nodes { id title sku inventoryQuantity availableForSale selectedOptions { name value } } }
+            variants(first: 50) { nodes { id title sku inventoryQuantity availableForSale price compareAtPrice selectedOptions { name value } } }
           }
         }
       }`,
@@ -251,6 +253,7 @@ async function fetchLiveProducts(): Promise<CatalogProduct[]> {
         options: Object.fromEntries((variant.selectedOptions || []).map((option) => [option.name, option.value])),
         available: variant.availableForSale,
         shopifyVariantId: variant.id,
+        rrpUsd: moneyAmount(variant.price),
       }));
       const variant = variants.find((item) => item.available) || variants[0];
       if (!variant) continue;
@@ -272,6 +275,7 @@ async function fetchLiveProducts(): Promise<CatalogProduct[]> {
         inStock,
         inventory,
         source: "shopify",
+        rrpUsd: variant.rrpUsd ?? null,
         options: (node.options || []).map((option) => ({ name: option.name, values: option.values || [] })),
         variants,
       });
@@ -280,6 +284,11 @@ async function fetchLiveProducts(): Promise<CatalogProduct[]> {
     after = data.products.pageInfo.endCursor;
   }
   return out;
+}
+
+function moneyAmount(value: string | null | undefined): number | null {
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount > 0 ? amount : null;
 }
 
 function fallbackImageForHandle(handle: string): string | null {
@@ -299,14 +308,27 @@ export async function createGiftDraftOrder(input: {
   country: string;
   product: CatalogProduct;
   variantId?: string | null;
+  lineItems?: { variantId?: string | null; product: CatalogProduct }[];
   note: string;
   adminApproved: true;
 }): Promise<{ ref: string; draftId: string | null; mode: "shopify" | "preview" }> {
   if (input.adminApproved !== true) {
     throw new Error("Gift orders can only be created after MVP Admin approval.");
   }
-  const shopifyVariantId = input.variantId || input.product.shopifyVariantId;
-  if (!shopifyConfigured() || !shopifyVariantId) {
+  const requestedLines =
+    input.lineItems && input.lineItems.length > 0
+      ? input.lineItems
+      : [{ variantId: input.variantId, product: input.product }];
+  const lineItems = requestedLines.map((line) => ({
+    variantId: line.variantId || line.product.shopifyVariantId || "",
+    quantity: 1,
+    appliedDiscount: {
+      title: "MVP Creators Club gift",
+      value: 100,
+      valueType: "PERCENTAGE",
+    },
+  }));
+  if (!shopifyConfigured() || lineItems.some((line) => !line.variantId)) {
     const ref = `MVP-PREVIEW-${Date.now().toString().slice(-6)}`;
     return { ref, draftId: null, mode: "preview" };
   }
@@ -336,17 +358,7 @@ export async function createGiftDraftOrder(input: {
           address1: input.address,
           countryCode: input.country,
         },
-        lineItems: [
-          {
-            variantId: shopifyVariantId,
-            quantity: 1,
-            appliedDiscount: {
-              title: "MVP Creators Club gift",
-              value: 100,
-              valueType: "PERCENTAGE",
-            },
-          },
-        ],
+        lineItems,
       },
     },
   );

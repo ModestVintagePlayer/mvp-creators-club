@@ -13,7 +13,7 @@ const SERIF = "'Cormorant Garamond',Georgia,'Times New Roman',serif";
 const SANS = "Jost,'Helvetica Neue',Arial,sans-serif";
 
 const STAGE1_TERMS =
-  "Stage 1: within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
+  "Stage 1: the Creator Bag may include up to 2 items totalling US$250 RRP or under, with a maximum of 1 racquet. Within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
 const STAGE2_TERMS =
   "Stage 2: within 45 days of delivery, upload 5 unique images, publish 1 tagged social post, and upload 1 clean video of at least 30 seconds.";
 const FILE_TERMS = "Files must be clean, with no baked-in text or copyrighted music overlays.";

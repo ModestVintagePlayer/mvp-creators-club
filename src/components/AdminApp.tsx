@@ -231,7 +231,7 @@ export function AdminApp() {
                 <p className="pending-k">Pending application</p>
                 <h2>{c.full_name}</h2>
                 <p className="pending-meta">{c.email} · {c.country} · {sportLabelList(c.sports || [])}</p>
-                <p className="pending-meta">{c.stage1_product_title || "No Stage 1 piece"}{c.stage1_variant_title ? ` · ${c.stage1_variant_title}` : ""}</p>
+                <p className="pending-meta">{c.stage1_product_title || "No Stage 1 Creator Bag"}{c.stage1_variant_title && !(c.stage1_product_title || "").includes(" + ") ? ` · ${c.stage1_variant_title}` : ""}</p>
                 <p className="pending-meta">{c.terms_accepted_at ? `Terms accepted ${new Date(c.terms_accepted_at).toLocaleString()}` : "Terms timestamp not recorded"}</p>
                 <SocialLinks creator={c} />
               </div>
@@ -411,7 +411,7 @@ export function AdminApp() {
                     <SocialLinks creator={current} />
                     <div className="d-meta"><span className="badge">{STAGE_LABEL[current.stage]}</span><span className="loc">{current.location_label || current.country}</span></div>
                     <p className="hd">{current.address_line}</p>
-                    {current.stage1_product_title ? <p className="hd">Stage 1 piece: {current.stage1_product_title}{current.stage1_variant_title ? ` · ${current.stage1_variant_title}` : ""}</p> : null}
+                    {current.stage1_product_title ? <p className="hd">Stage 1 Creator Bag: {current.stage1_product_title}{current.stage1_variant_title && !current.stage1_product_title.includes(" + ") ? ` · ${current.stage1_variant_title}` : ""}</p> : null}
                     {current.terms_accepted_at ? <p className="hd">Terms accepted: {new Date(current.terms_accepted_at).toLocaleString()}</p> : null}
                     {current.stage !== "pending" && current.stage !== "declined" ? (
                       <button type="button" className="mini" onClick={() => previewCreator(current.id)}>Preview as Creator</button>

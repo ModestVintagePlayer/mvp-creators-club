@@ -32,6 +32,7 @@ export type CreatorRow = {
   stage1_variant_title: string | null;
   stage1_variant_options: string | null;
   stage1_shopify_variant_id: string | null;
+  stage1_bag_json: string | null;
   terms_accepted_at: string | null;
   collabs_invited_at: string | null;
   collabs_code: string | null;

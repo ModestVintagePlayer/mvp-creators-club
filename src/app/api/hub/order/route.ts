@@ -1,5 +1,12 @@
 import { currentCreator } from "@/lib/auth";
 import { blockedForRegion, isRegion } from "@/lib/catalog";
+import {
+  bagLabel,
+  parseStage1Bag,
+  resolveStage1BagItems,
+  validateStage1Bag,
+  type Stage1BagInput,
+} from "@/lib/creator-bag";
 import { sql, sqlOne } from "@/lib/db";
 import { sendAndLog } from "@/lib/email";
 import { GIFT_DECLINED, GIFT_PENDING } from "@/lib/gifts";
@@ -22,6 +29,7 @@ export async function POST(request: Request) {
     stage?: string;
     productId?: string;
     variantId?: string;
+    items?: Stage1BagInput[];
     address?: string;
     country?: string;
   } | null;
@@ -55,26 +63,127 @@ export async function POST(request: Request) {
   );
   if (existing && existing.status !== GIFT_DECLINED) return bad("This gift order has already been submitted.");
 
-  const requestedProductId = cleanText(body?.productId, 120);
-  const approvedProductId = (stage === "s2" ? creator.stage2_product_id : creator.stage1_product_id) || "";
-  if (stage === "s1") {
-    if (!approvedProductId) return bad("Your approved Stage 1 piece is missing.");
-    if (requestedProductId && requestedProductId !== approvedProductId) {
-      return bad("Stage 1 gifts must be the piece on your approved application.");
-    }
-  }
-  const productId = stage === "s1" ? approvedProductId : requestedProductId || approvedProductId;
   const catalog = await loadCatalog();
+
+  if (stage === "s1") {
+    const rawItems = Array.isArray(body?.items) ? body.items : [];
+    const storedBag = parseStage1Bag(creator.stage1_bag_json);
+    const bagInputs =
+      rawItems.length > 0
+        ? rawItems.map((item) => ({
+            productId: cleanText(item?.productId, 120),
+            variantId: cleanText(item?.variantId, 180),
+          }))
+        : storedBag.length > 0
+          ? storedBag.map((item) => ({ productId: item.productId, variantId: item.variantId || "" }))
+          : creator.stage1_product_id
+            ? [{ productId: creator.stage1_product_id, variantId: cleanText(body?.variantId, 180) || creator.stage1_variant_id || "" }]
+            : [];
+    if (bagInputs.length === 0) return bad("Please add at least one Stage 1 Creator Bag item.");
+
+    const resolved = resolveStage1BagItems(catalog.products, bagInputs);
+    if (resolved.error) return bad(resolved.error);
+    const valid = validateStage1Bag(resolved.items, catalog.products, country);
+    if (!valid.ok) return bad(valid.error);
+
+    const first = resolved.items[0];
+    const label = bagLabel(resolved.items);
+    await sql("update creators set address_line = $2, updated_at = now() where id = $1", [creator.id, address]);
+    await sql(
+      `update creators set stage1_product_id = $2, stage1_product_title = $3, stage1_variant_id = $4, stage1_variant_title = $5,
+        stage1_variant_options = $6, stage1_shopify_variant_id = $7, stage1_bag_json = $8, updated_at = now() where id = $1`,
+      [
+        creator.id,
+        first.productId,
+        label,
+        first.variantId,
+        first.variantTitle,
+        JSON.stringify(first.variantOptions || {}),
+        first.shopifyVariantId,
+        JSON.stringify(resolved.items),
+      ],
+    );
+
+    const id = existing?.id || newId("go");
+    if (existing) {
+      await sql(
+        `update gift_orders set
+          product_id = $2, product_title = $3, product_image = $4, shopify_variant_id = $5,
+          shopify_draft_id = null, shopify_order_ref = null, status = $6, shipping_address = $7,
+          mode = 'awaiting', variant_id = $8, variant_title = $9, variant_options = $10, bag_json = $11,
+          tracking_number = null, tracking_url = null, shipped_at = null, delivered_at = null
+         where id = $1 and status = $12`,
+        [
+          id,
+          first.productId,
+          label,
+          first.productImage,
+          first.shopifyVariantId,
+          GIFT_PENDING,
+          address,
+          first.variantId,
+          first.variantTitle,
+          JSON.stringify(first.variantOptions || {}),
+          JSON.stringify(resolved.items),
+          GIFT_DECLINED,
+        ],
+      );
+    } else {
+      await sql(
+        `insert into gift_orders (
+          id, creator_id, stage, product_id, product_title, product_image, shopify_variant_id, shopify_draft_id,
+          shopify_order_ref, status, shipping_address, mode, variant_id, variant_title, variant_options, bag_json
+        ) values ($1,$2,$3,$4,$5,$6,$7,null,null,$8,$9,'awaiting',$10,$11,$12,$13)`,
+        [
+          id,
+          creator.id,
+          stage,
+          first.productId,
+          label,
+          first.productImage,
+          first.shopifyVariantId,
+          GIFT_PENDING,
+          address,
+          first.variantId,
+          first.variantTitle,
+          JSON.stringify(first.variantOptions || {}),
+          JSON.stringify(resolved.items),
+        ],
+      );
+    }
+
+    const origin = publicOrigin(request);
+    const ping = giftOrderPendingEmail({
+      name: creator.full_name,
+      email: creator.email,
+      stage: "Stage 1",
+      product: label,
+      reviewUrl: `${origin}/admin?tab=gifts`,
+      instagram: creator.instagram,
+      tiktok: creator.tiktok,
+      youtube: creator.youtube,
+    });
+    await sendAndLog({ template: "gift_order_pending", to: adminNotificationEmail(), creatorId: creator.id, ...ping });
+
+    return json({
+      ok: true,
+      id,
+      status: GIFT_PENDING,
+      message: "Submitted — awaiting MVP team approval before dispatch",
+    });
+  }
+
+  const requestedProductId = cleanText(body?.productId, 120);
+  const approvedProductId = creator.stage2_product_id || "";
+  const productId = requestedProductId || approvedProductId;
   const product = catalog.products.find((item) => item.id === productId) || null;
   if (!product) return bad("Please choose a gift piece from the current catalog.");
   if (!product.inStock) return bad("That piece is currently out of stock.");
-  if (stage === "s1" && product.stage2) return bad("Golf Bags and Punching Bags unlock after Stage 1.");
-  if (stage === "s2" && !product.stage2) return bad("Please choose a Stage 2 gift, such as a Golf Bag or Punching Bag.");
+  if (!product.stage2) return bad("Please choose a Stage 2 gift, such as a Golf Bag or Punching Bag.");
   if (blockedForRegion(product, country)) return bad("That piece is available for US shipping only.");
 
   const requestedVariant = cleanText(body?.variantId, 180);
-  const variantId = requestedVariant || (stage === "s1" ? creator.stage1_variant_id || "" : "");
-  const chosen = resolveChosenVariant(product, variantId);
+  const chosen = resolveChosenVariant(product, requestedVariant);
   if (chosen.error || !chosen.variant) return bad(chosen.error || "Please choose the hand, size, or weight for this piece.");
   if (!product.variants.some((variant) => variant.id === chosen.variant?.id)) {
     return bad("Please choose a valid option for this piece.");
@@ -82,26 +191,11 @@ export async function POST(request: Request) {
   const variantTitle = chosen.variant.title === "Default" ? null : chosen.variant.title;
 
   await sql("update creators set address_line = $2, updated_at = now() where id = $1", [creator.id, address]);
-  if (stage === "s1") {
-    await sql(
-      `update creators set stage1_variant_id = $2, stage1_variant_title = $3, stage1_variant_options = $4,
-        stage1_shopify_variant_id = $5, updated_at = now() where id = $1`,
-      [
-        creator.id,
-        chosen.variant.id,
-        variantTitle,
-        JSON.stringify(chosen.variant.options || {}),
-        chosen.variant.shopifyVariantId ?? null,
-      ],
-    );
-  }
-  if (stage === "s2") {
-    await sql("update creators set stage2_product_id = $2, stage2_product_title = $3, updated_at = now() where id = $1", [
-      creator.id,
-      product.id,
-      product.title,
-    ]);
-  }
+  await sql("update creators set stage2_product_id = $2, stage2_product_title = $3, updated_at = now() where id = $1", [
+    creator.id,
+    product.id,
+    product.title,
+  ]);
 
   const id = existing?.id || newId("go");
   if (existing) {
@@ -109,7 +203,7 @@ export async function POST(request: Request) {
       `update gift_orders set
         product_id = $2, product_title = $3, product_image = $4, shopify_variant_id = $5,
         shopify_draft_id = null, shopify_order_ref = null, status = $6, shipping_address = $7,
-        mode = 'awaiting', variant_id = $8, variant_title = $9, variant_options = $10,
+        mode = 'awaiting', variant_id = $8, variant_title = $9, variant_options = $10, bag_json = null,
         tracking_number = null, tracking_url = null, shipped_at = null, delivered_at = null
        where id = $1 and status = $11`,
       [
@@ -153,7 +247,7 @@ export async function POST(request: Request) {
   const ping = giftOrderPendingEmail({
     name: creator.full_name,
     email: creator.email,
-    stage: stage === "s2" ? "Stage 2" : "Stage 1",
+    stage: "Stage 2",
     product: giftLabel(product.title, variantTitle),
     reviewUrl: `${origin}/admin?tab=gifts`,
     instagram: creator.instagram,

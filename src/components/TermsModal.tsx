@@ -42,6 +42,7 @@ export function TermsModal({ open, onClose }: { open: boolean; onClose: () => vo
           </p>
           <h3>45-Day Content Commitment</h3>
           <p>
+            The Stage 1 Creator Bag may include up to 2 items totalling US$250 RRP or under, with a maximum of 1 racquet.
             Approved Stage 1 creators must upload 5 unique in-use stills and 1 unboxing, reaction, or product-in-use video
             of at least 30 seconds within 45 days of delivery, through the Creator Hub. Files must be clean, with no
             baked-in text or copyrighted music.

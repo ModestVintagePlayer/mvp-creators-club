@@ -13,7 +13,8 @@ import {
   stage3InviteEmail,
 } from "./mail-templates";
 import { sportLabelList } from "./catalog";
-import { createGiftDraftOrder, resolveProduct } from "./shopify";
+import { bagFromLegacy, bagLabel, parseStage1Bag } from "./creator-bag";
+import { createGiftDraftOrder, loadCatalog, resolveProduct } from "./shopify";
 import { giftLabel } from "./variants";
 import { ensureCreatorDiscount, referralLink } from "./discounts";
 
@@ -136,6 +137,7 @@ type GiftOrderRow = {
   status: string;
   shipping_address: string | null;
   variant_title: string | null;
+  bag_json: string | null;
 };
 
 export async function approveGiftOrder(orderId: string): Promise<void> {
@@ -164,16 +166,45 @@ export async function approveGiftOrder(orderId: string): Promise<void> {
   }
 
   try {
+    const catalog = await loadCatalog();
+    const bag =
+      order.stage === "s1"
+        ? parseStage1Bag(order.bag_json).length > 0
+          ? parseStage1Bag(order.bag_json)
+          : parseStage1Bag(creator.stage1_bag_json).length > 0
+            ? parseStage1Bag(creator.stage1_bag_json)
+            : bagFromLegacy({
+                productId: order.product_id,
+                productTitle: order.product_title,
+                variantId: order.shopify_variant_id,
+                variantTitle: order.variant_title,
+                shopifyVariantId: order.shopify_variant_id,
+              })
+        : [];
     const product = await resolveProduct(order.product_id);
-    if (!product) throw new Error("That gift piece is no longer available.");
+    if (!product && bag.length === 0) throw new Error("That gift piece is no longer available.");
+    const lineItems =
+      order.stage === "s1" && bag.length > 0
+        ? bag.map((item) => {
+            const live = catalog.products.find((entry) => entry.id === item.productId);
+            if (!live) throw new Error(`${item.productTitle} is no longer available.`);
+            return { product: live, variantId: item.shopifyVariantId };
+          })
+        : undefined;
+    if (order.stage === "s1" && (!lineItems || lineItems.length === 0) && !product) {
+      throw new Error("That gift piece is no longer available.");
+    }
     const shopify = await createGiftDraftOrder({
       email: creator.email,
       name: creator.full_name,
       address: order.shipping_address || creator.address_line,
       country: creator.country,
-      product,
+      product: product || lineItems![0].product,
       variantId: order.shopify_variant_id,
-      note: `MVP Creators Club ${order.stage === "s2" ? "Stage 2" : "Stage 1"} gift for ${creator.full_name}${order.variant_title ? ` · ${order.variant_title}` : ""}`,
+      lineItems,
+      note: `MVP Creators Club ${order.stage === "s2" ? "Stage 2" : "Stage 1"} gift for ${creator.full_name}${
+        order.stage === "s1" && bag.length > 0 ? ` · ${bagLabel(bag)}` : order.variant_title ? ` · ${order.variant_title}` : ""
+      }`,
       adminApproved: true,
     });
     await sql(

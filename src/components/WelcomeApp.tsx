@@ -2,7 +2,14 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { SPORT_NAMES, type CatalogProduct, type Region, type Sport } from "@/lib/catalog";
-import { choiceFromVariant, giftLabel, matchVariant, needsVariantChoice, type VariantChoice } from "@/lib/variants";
+import {
+  bagLabel,
+  isStage1Eligible,
+  stage1AddBlockReason,
+  type Stage1BagItem,
+} from "@/lib/creator-bag";
+import { matchVariant, needsVariantChoice } from "@/lib/variants";
+import { Stage1BagSummary } from "./Stage1BagPicker";
 import { TermsModal } from "./TermsModal";
 import { VariantFields } from "./VariantFields";
 
@@ -14,8 +21,7 @@ export function WelcomeApp() {
   const [catalogNote, setCatalogNote] = useState("");
   const [sports, setSports] = useState<Sport[]>(["golf"]);
   const [region, setRegion] = useState<Region>("US");
-  const [stage1, setStage1] = useState<string | null>("golf-wool-knit-covers-set-cream-brown");
-  const [stage1Variant, setStage1Variant] = useState<VariantChoice | null>(null);
+  const [bagItems, setBagItems] = useState<Stage1BagItem[]>([]);
   const [selections, setSelections] = useState<Record<string, Record<string, string>>>({});
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
@@ -29,24 +35,36 @@ export function WelcomeApp() {
       .then((data) => {
         setProducts(data.products || []);
         setCatalogNote(data.note || "");
-        const first = (data.products || []).find((p: CatalogProduct) => p.sport === "golf" && !p.stage2);
-        if (first) {
-          setStage1(first.id);
-          setStage1Variant(null);
-        }
+        setBagItems([]);
       })
       .catch(() => setCatalogNote("The catalog could not be loaded."));
   }, []);
 
-  const selected = products.find((p) => p.id === stage1) || null;
+  const selected = bagItems[0] ? products.find((p) => p.id === bagItems[0].productId) || null : null;
 
   const visible = useMemo(() => {
-    return SPORTS.filter((sport) => sports.includes(sport)).map((sport) => ({
+    const sportsToShow = SPORTS.filter((sport) => sports.includes(sport) || products.some((p) => p.sport === sport && isStage1Eligible(p)));
+    return sportsToShow.map((sport) => ({
       sport,
-      open: products.filter((p) => p.sport === sport && !p.stage2),
+      open: products.filter((p) => p.sport === sport && isStage1Eligible(p)),
       locked: products.filter((p) => p.sport === sport && p.stage2),
     }));
   }, [products, sports]);
+
+  function bagItemFromProduct(product: CatalogProduct, selection: Record<string, string>): Stage1BagItem | null {
+    const variant = needsVariantChoice(product) ? matchVariant(product, selection) : product.variants.find((entry) => entry.available) || product.variants[0];
+    if (needsVariantChoice(product) && (!variant || !variant.available)) return null;
+    return {
+      productId: product.id,
+      productTitle: product.title,
+      productImage: product.image || null,
+      variantId: variant?.id ?? null,
+      variantTitle: variant && variant.title !== "Default" ? variant.title : null,
+      variantOptions: variant?.options || {},
+      shopifyVariantId: variant?.shopifyVariantId ?? product.shopifyVariantId ?? null,
+      rrpUsd: variant?.rrpUsd ?? product.rrpUsd ?? 0,
+    };
+  }
 
   function toggleSport(sport: Sport) {
     setSports((current) => {
@@ -57,10 +75,11 @@ export function WelcomeApp() {
 
   function chooseRegion(next: Region) {
     setRegion(next);
-    const item = products.find((p) => p.id === stage1);
-    if (item && next !== "US" && item.usOnly) {
-      setStage1(null);
-      setStage1Variant(null);
+    if (next !== "US") {
+      setBagItems((current) => current.filter((item) => {
+        const product = products.find((entry) => entry.id === item.productId);
+        return !product?.usOnly;
+      }));
     }
   }
 
@@ -71,8 +90,15 @@ export function WelcomeApp() {
       setError("Please read and agree to the MVP Creators Club Terms & Conditions.");
       return;
     }
-    if (selected && needsVariantChoice(selected) && !stage1Variant) {
-      setError("Please choose the hand, size, or weight for your Stage 1 piece.");
+    if (bagItems.length === 0) {
+      setError("Please add at least one Stage 1 Creator Bag item.");
+      return;
+    }
+    if (bagItems.some((item) => {
+      const product = products.find((entry) => entry.id === item.productId);
+      return product && needsVariantChoice(product) && !item.variantId;
+    })) {
+      setError("Please choose the hand, size, or weight for each Stage 1 Creator Bag item.");
       return;
     }
     const form = new FormData(event.currentTarget);
@@ -92,8 +118,9 @@ export function WelcomeApp() {
           youtube: form.get("youtube"),
           links: form.get("links"),
           notes: form.get("notes"),
-          product_id: stage1,
-          variant_id: stage1Variant?.id || "",
+          product_id: bagItems[0]?.productId || "",
+          variant_id: bagItems[0]?.variantId || "",
+          items: bagItems.map((item) => ({ productId: item.productId, variantId: item.variantId || "" })),
           termsAccepted: true,
         }),
       });
@@ -152,7 +179,7 @@ export function WelcomeApp() {
             </div>
             <ol>
               <li><div className="n">01</div><h3>Accept &amp; sign</h3><p>Complete a short application, then sign your creator agreement electronically once you are approved. It sets out your content, your commission and how we may use your content.</p></li>
-              <li><div className="n">02</div><h3>Pick your Stage 1 piece</h3><p>Choose one Stage 1 piece from your sport. We set up your personal code, 10% off for your followers, and send your Stage 1 piece to you.</p></li>
+              <li><div className="n">02</div><h3>Build your Stage 1 Creator Bag</h3><p>Choose up to 2 Stage 1 items totalling US$250 RRP or under, with a maximum of 1 racquet. Mix Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle pieces. We set up your personal code, 10% off for your followers, and send your Stage 1 Creator Bag to you.</p></li>
               <li><div className="n">03</div><h3>Shoot &amp; drop your content</h3><p>Upload 5 unique stills of the product in use plus 1 unboxing &amp; reaction video or 1 product-in-use video (min. 30 seconds) within 45 days of receiving your gear. Clean files without baked-in text or copyrighted music overlays — no public social post required.</p></li>
               <li><div className="n">04</div><h3>Unlock your Stage 2 gift</h3><p>Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags. Share your code and earn 15% commission, tracked and paid automatically.</p></li>
             </ol>
@@ -174,7 +201,7 @@ export function WelcomeApp() {
             </div>
             <div>
               <ol className="ladder">
-                <li><div className="lvl">Stage 1</div><div><h3>Starter Hero Gift + 15% Commission</h3><p>5 unique stills in use + 1 unboxing &amp; reaction or product-in-use video (min. 30s, clean files) within 45 days of receiving your gear. No public post required — posting with your 10% follower code is optional to earn 15% commission.</p></div></li>
+                <li><div className="lvl">Stage 1</div><div><h3>Starter Creator Bag + 15% Commission</h3><p>Up to 2 items totalling US$250 RRP or under, maximum 1 racquet. 5 unique stills in use + 1 unboxing &amp; reaction or product-in-use video (min. 30s, clean files) within 45 days of receiving your gear. No public post required — posting with your 10% follower code is optional to earn 15% commission.</p></div></li>
                 <li><div className="lvl">Stage 2</div><div><h3>Larger-Value Gift Unlock</h3><p>Unlocked by MVP invite after Stage 1 completion. Opens Golf Bags and Punching Bags. Deliverables: 5 unique images + 1 tagged social post + 1 clean video (min. 30s) within 45 days of receiving your gear.</p></div></li>
                 <li><div className="lvl">Stage 3</div><div><h3>Paid Ambassador Program (3–6 months)</h3><p>Invite-only paid retainer tier for standout creators, at MVP&apos;s discretion.</p></div></li>
               </ol>
@@ -200,11 +227,11 @@ export function WelcomeApp() {
           <div className="wrap">
             <div className="sec-head">
               <p className="eyebrow">Build your tailored pack</p>
-              <h2>Choose your sport.<br />Pick your Stage 1 piece.</h2>
-              <p>Your pack is gifted and tailored to your sport, chosen from live, in-stock MVP pieces. Start by choosing your sport, then add one Stage 1 piece to begin.</p>
+              <h2>Choose your sport.<br />Build your Stage 1 Creator Bag.</h2>
+              <p>Your Stage 1 Creator Bag can include up to 2 eligible items totalling US$250 RRP or under, with a maximum of 1 racquet. Mix and match across Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle.</p>
             </div>
             <div className="stages">
-              <div><b>Stage 1</b><p><strong>Add one Stage 1 piece</strong> to your application. It ships once your application is approved and your agreement is signed.</p></div>
+              <div><b>Stage 1</b><p><strong>Add up to 2 Stage 1 items</strong> totalling US$250 RRP or under, with a maximum of 1 racquet. The bag ships once your application is approved and your agreement is signed.</p></div>
               <div><b>Stage 2</b><p><strong>Unlock the rest of your pack</strong>, including Golf Bags and Heavy Punching Bags, once your Stage 1 content and agreement are complete.</p></div>
             </div>
             <div className="selrow">
@@ -237,31 +264,35 @@ export function WelcomeApp() {
                 : `Shipping to ${region === "CA" ? "Canada" : "Australia"}: padel and pickleball racquets and MMA gloves are available for US shipping only.`}
             </p>
             {catalogNote ? <p className="pack-note">{catalogNote}</p> : null}
+            <Stage1BagSummary items={bagItems} />
             <div className="grid" aria-live="polite">
               {visible.map((group) => (
                 <div key={group.sport} style={{ display: "contents" }}>
-                  {sports.length > 1 ? <div className="grp">{SPORT_NAMES[group.sport]} · Stage 1</div> : null}
+                  {group.open.length > 0 ? <div className="grp">{SPORT_NAMES[group.sport]} · Stage 1</div> : null}
                   {group.open.map((product) => (
                     <ProductCard
                       key={product.id}
                       product={product}
                       region={region}
-                      selected={stage1 === product.id}
+                      selected={bagItems.some((item) => item.productId === product.id)}
+                      blockedReason={stage1AddBlockReason(product, bagItems, products, region)}
                       selection={selections[product.id] || {}}
                       onSelection={(next) => {
                         setSelections((current) => ({ ...current, [product.id]: next }));
-                        if (stage1 === product.id) {
-                          const variant = matchVariant(product, next);
-                          setStage1Variant(variant?.available ? choiceFromVariant(variant) : null);
+                        if (bagItems.some((item) => item.productId === product.id)) {
+                          const nextItem = bagItemFromProduct(product, next);
+                          if (nextItem) {
+                            setBagItems((current) => current.map((item) => (item.productId === product.id ? nextItem : item)));
+                          }
                         }
                       }}
-                      onSelect={(variant) => {
-                        setStage1(product.id);
-                        setStage1Variant(variant);
+                      onSelect={() => {
+                        const nextItem = bagItemFromProduct(product, selections[product.id] || {});
+                        if (!nextItem) return;
+                        setBagItems((current) => (current.some((item) => item.productId === product.id) ? current : [...current, nextItem]));
                       }}
                       onClear={() => {
-                        setStage1(null);
-                        setStage1Variant(null);
+                        setBagItems((current) => current.filter((item) => item.productId !== product.id));
                       }}
                     />
                   ))}
@@ -273,10 +304,10 @@ export function WelcomeApp() {
               ))}
             </div>
             <div className="pack-foot">
-              <div className="sel">{selected ? <>Stage 1 piece: <strong>{giftLabel(selected.title, stage1Variant?.title)}</strong> &nbsp;·&nbsp; attached to your application</> : <>Choose one Stage 1 piece with <strong>Add to Pack</strong></>}</div>
+              <div className="sel">{bagItems.length > 0 ? <>Stage 1 Creator Bag: <strong>{bagLabel(bagItems)}</strong> &nbsp;·&nbsp; attached to your application</> : <>Add up to 2 Stage 1 items with <strong>Add to Pack</strong></>}</div>
               <a className="btn" href="#apply">Continue to application</a>
             </div>
-            <p className="pack-note">Shown here is a selection from each category. Any live, in-stock MVP piece across Golf, Boxing &amp; MMA, Racquet Sports and Lifestyle can be chosen for your pack.</p>
+            <p className="pack-note">Stage 1 Creator Bag: up to 2 eligible items, US$250 RRP or under, maximum 1 racquet. Golf gloves 2-packs count as 1 item. Big gift bundles stay out of Stage 1.</p>
           </div>
         </section>
 
@@ -289,7 +320,7 @@ export function WelcomeApp() {
               <p className="eyebrow">What we ask</p>
               <h2>Clear from<br />the start.</h2>
               <dl>
-                <div><dt>Your pack is earned in stages</dt><dd>Your Stage 1 piece comes first. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags.</dd></div>
+                <div><dt>Your pack is earned in stages</dt><dd>Your Stage 1 Creator Bag comes first: up to 2 items, US$250 RRP or under, maximum 1 racquet. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags.</dd></div>
                 <div><dt>A clear content window</dt><dd>Stage 1: 5 unique stills of the product in use + 1 unboxing &amp; reaction or product-in-use video (min. 30 seconds), clean files without baked-in text or copyrighted music overlays, within 45 days of receiving your gear. No public social post required (posting with your 10% follower code is optional to earn 15% commission). Stage 2: 5 unique images + 1 tagged social post + 1 clean video (min. 30 seconds) within 45 days.</dd></div>
                 <div><dt>Uploading takes minutes</dt><dd>Drop your clean stills and video files into your Creator Hub, from your phone or desktop.</dd></div>
                 <div><dt>How we use your content</dt><dd>Indefinite for organic and website use; 12 months for paid advertising. Please mark gifted posts as #ad or #gifted. A one-off US$200 bonus applies only when a piece of content scales past US$1,000 in paid ad spend.</dd></div>
@@ -305,7 +336,7 @@ export function WelcomeApp() {
               <h2>Questions, answered.</h2>
             </div>
             <details open><summary>Is the program invite-only?</summary><p>Yes. Places are by invitation, and there is nothing to pay to join. If you think you would be a good fit, you can still introduce yourself through our application. Stage 1 is currently open to creators in the United States, Australia, and Canada.</p></details>
-            <details><summary>How does my pack unlock?</summary><p>You begin with one Stage 1 piece. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags, chosen from live, in-stock MVP pieces. Creators with a strong aesthetic and/or who go over and above may be invited by MVP into our Paid Ambassador Program (3–6 months).</p></details>
+            <details><summary>How does my pack unlock?</summary><p>You begin with a Stage 1 Creator Bag of up to 2 items totalling US$250 RRP or under, with a maximum of 1 racquet. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags, chosen from live, in-stock MVP pieces. Creators with a strong aesthetic and/or who go over and above may be invited by MVP into our Paid Ambassador Program (3–6 months).</p></details>
             <details><summary>How do I upload my content?</summary><p>Through your Creator Hub. You can send clean high-res stills and video files straight from your phone after you are approved.</p></details>
             <details><summary>What content do I need to create?</summary><p>Stage 1: 5 unique stills of the product in use + 1 unboxing &amp; reaction video or 1 product-in-use video (min. 30 seconds), uploaded within 45 days of receiving your gear — clean files without baked-in text or copyrighted music overlays, and no public social post required (posting with your 10% follower code is optional to earn 15% commission). Stage 2: 5 unique images + 1 tagged social post + 1 clean video (min. 30 seconds) within 45 days of receiving your gear.</p></details>
             <details><summary>How and when do I get paid?</summary><p>Your code, sales and 15% commission are tracked in the Creator Hub. Commissions stay pending for 30 days, then become eligible for the monthly payout to your saved PayPal or Wise email. Separately, a one-off US$200 cash bonus is paid when a piece of your content scales past US$1,000 in MVP paid ad spend. That bonus does not apply to organic social or website use, or to initial ad testing.</p></details>
@@ -319,7 +350,7 @@ export function WelcomeApp() {
             <div className="apply-side">
               <p className="eyebrow">Your application</p>
               <h2>Apply to<br />join the team.</h2>
-              <p className="lede">Tell us a little about you and confirm your Stage 1 piece. Our team reviews every application personally and replies by email. Stage 1 is currently open to US, AU, and CA creators.</p>
+              <p className="lede">Tell us a little about you and confirm your Stage 1 Creator Bag. Our team reviews every application personally and replies by email. Stage 1 is currently open to US, AU, and CA creators.</p>
               <figure>
                 <img src="/assets/mvp-life-golf-glove-pocket.jpg" alt="White MVP cabretta leather golf glove with the brass crest marker, tucked into a trouser pocket on the course" />
               </figure>
@@ -371,9 +402,12 @@ export function WelcomeApp() {
                 <div className="attached">
                   <div className="thumb">{selected ? <img src={selected.image} alt="" /> : null}</div>
                   <div>
-                    <span className="k">Your Stage 1 gift item</span>
-                    <span className="t">{selected ? giftLabel(selected.title, stage1Variant?.title) : "No Stage 1 piece selected yet"}</span>
-                    <span className="s">{selected && needsVariantChoice(selected) && !stage1Variant ? "Choose the hand, size, or weight on the pack item above." : "Attached to your application for review."}</span>
+                    <span className="k">Your Stage 1 Creator Bag</span>
+                    <span className="t">{bagItems.length > 0 ? bagLabel(bagItems) : "No Stage 1 Creator Bag items selected yet"}</span>
+                    <span className="s">{bagItems.some((item) => {
+                      const product = products.find((entry) => entry.id === item.productId);
+                      return product && needsVariantChoice(product) && !item.variantId;
+                    }) ? "Choose the hand, size, or weight on each selected pack item above." : "Attached to your application for review."}</span>
                   </div>
                   <a className="chg" href="#pack">Change item</a>
                 </div>
@@ -407,6 +441,7 @@ function ProductCard({
   product,
   region,
   selected,
+  blockedReason,
   selection,
   onSelection,
   onSelect,
@@ -415,9 +450,10 @@ function ProductCard({
   product: CatalogProduct;
   region: Region;
   selected: boolean;
+  blockedReason?: string | null;
   selection: Record<string, string>;
   onSelection: (next: Record<string, string>) => void;
-  onSelect: (variant: VariantChoice | null) => void;
+  onSelect: (variant: null) => void;
   onClear: () => void;
 }) {
   const off = !product.stage2 && region !== "US" && product.usOnly;
@@ -426,6 +462,10 @@ function ProductCard({
   function add() {
     if (selected) {
       onClear();
+      return;
+    }
+    if (blockedReason) {
+      setHint(blockedReason);
       return;
     }
     if (needsVariantChoice(product)) {
@@ -439,7 +479,7 @@ function ProductCard({
         return;
       }
       setHint("");
-      onSelect(choiceFromVariant(variant));
+      onSelect(null);
       return;
     }
     setHint("");
@@ -447,12 +487,13 @@ function ProductCard({
   }
 
   return (
-    <article className={`card${product.stage2 ? " locked" : ""}${selected ? " is-sel" : ""}${off ? " region-off" : ""}`}>
+    <article className={`card${product.stage2 ? " locked" : ""}${selected ? " is-sel" : ""}${off ? " region-off" : ""}${blockedReason && !selected ? " is-blocked" : ""}`}>
       <span className="ph">
         <img src={product.image} alt={product.title} />
         {product.stage2 ? <span className="tag">Stage 2</span> : selected ? <span className="tag">Stage 1 pick</span> : null}
       </span>
       <span className="nm">{product.title}</span>
+      {typeof product.rrpUsd === "number" ? <span className="price">${product.rrpUsd} USD RRP</span> : null}
       {!product.stage2 && !off ? (
         <VariantFields
           product={product}
@@ -473,8 +514,8 @@ function ProductCard({
         </>
       ) : (
         <>
-          <button type="button" className="add" aria-pressed={selected} onClick={add}>
-            {selected ? "Selected for Stage 1 ✓" : "Add to Pack"}
+          <button type="button" className="add" aria-pressed={selected} disabled={Boolean(blockedReason && !selected)} onClick={add}>
+            {selected ? "In Creator Bag ✓" : blockedReason || "Add to Pack"}
           </button>
           {hint ? <span className="variant-hint">{hint}</span> : null}
         </>

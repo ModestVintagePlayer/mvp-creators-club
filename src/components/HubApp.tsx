@@ -3,8 +3,10 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { CatalogProduct } from "@/lib/catalog";
 import { GIFT_DECLINED, giftHubStatus } from "@/lib/gifts";
-import { choiceFromVariant, giftLabel, matchVariant, needsVariantChoice } from "@/lib/variants";
+import { bagFromLegacy, bagLabel, parseStage1Bag, type Stage1BagItem } from "@/lib/creator-bag";
+import { giftLabel, matchVariant, needsVariantChoice } from "@/lib/variants";
 import { HubLookbook } from "./HubLookbook";
+import { Stage1BagPicker } from "./Stage1BagPicker";
 import { VariantFields } from "./VariantFields";
 
 type HubState = {
@@ -20,6 +22,7 @@ type HubState = {
     stage1_variant_id: string | null;
     stage1_variant_title: string | null;
     stage1_variant_options: string | null;
+    stage1_bag_json: string | null;
     paid_duration_months: number | null;
     paid_retainer_terms: string | null;
     discount_code: string | null;
@@ -54,7 +57,8 @@ export function HubApp() {
   const [signedName, setSignedName] = useState("");
   const [address, setAddress] = useState("");
   const [stage2Pick, setStage2Pick] = useState("");
-  const [stage1Selection, setStage1Selection] = useState<Record<string, string>>({});
+  const [stage1Bag, setStage1Bag] = useState<Stage1BagItem[]>([]);
+  const [stage1Selections, setStage1Selections] = useState<Record<string, Record<string, string>>>({});
   const [stage2Selection, setStage2Selection] = useState<Record<string, string>>({});
   const [payoutMethod, setPayoutMethod] = useState("paypal");
   const [payoutEmail, setPayoutEmail] = useState("");
@@ -71,7 +75,19 @@ export function HubApp() {
     setHub(data);
     setAddress(data.creator.address_line);
     setSignedName(data.creator.full_name);
-    setStage1Selection(parseOptions(data.creator.stage1_variant_options));
+    const storedBag = parseStage1Bag(data.creator.stage1_bag_json);
+    const nextBag =
+      storedBag.length > 0
+        ? storedBag
+        : bagFromLegacy({
+            productId: data.creator.stage1_product_id,
+            productTitle: data.creator.stage1_product_title,
+            variantId: data.creator.stage1_variant_id,
+            variantTitle: data.creator.stage1_variant_title,
+            variantOptions: data.creator.stage1_variant_options,
+          });
+    setStage1Bag(nextBag);
+    setStage1Selections(Object.fromEntries(nextBag.map((item) => [item.productId, item.variantOptions || {}])));
     setPayoutMethod(data.creator.payout_method || "paypal");
     setPayoutEmail(data.creator.payout_email || "");
   }
@@ -136,11 +152,35 @@ export function HubApp() {
   }
 
   async function placeOrder(stage: "s1" | "s2") {
-    const product = stage === "s2"
-      ? hub?.catalog.find((item) => item.id === stage2Pick)
-      : hub?.catalog.find((item) => item.id === hub.creator.stage1_product_id);
-    const selection = stage === "s2" ? stage2Selection : stage1Selection;
-    const variant = product ? matchVariant(product, selection) : undefined;
+    if (stage === "s1") {
+      if (stage1Bag.length === 0) {
+        setNotice("Please add at least one Stage 1 Creator Bag item.");
+        return;
+      }
+      if (stage1Bag.some((item) => {
+        const product = hub?.catalog.find((entry) => entry.id === item.productId);
+        return product && needsVariantChoice(product) && !item.variantId;
+      })) {
+        setNotice("Please choose the hand, size, or weight for each Stage 1 Creator Bag item.");
+        return;
+      }
+      const response = await fetch("/api/hub/order", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          stage,
+          address,
+          country: hub?.creator.country,
+          items: stage1Bag.map((item) => ({ productId: item.productId, variantId: item.variantId || "" })),
+        }),
+      });
+      const data = await response.json();
+      setNotice(response.ok ? (data.message || "Submitted — awaiting MVP team approval before dispatch") : data.error);
+      await refresh();
+      return;
+    }
+    const product = hub?.catalog.find((item) => item.id === stage2Pick);
+    const variant = product ? matchVariant(product, stage2Selection) : undefined;
     if (product && needsVariantChoice(product) && (!variant || !variant.available)) {
       setNotice("Please choose the hand, size, or weight for this gift.");
       return;
@@ -152,8 +192,8 @@ export function HubApp() {
         stage,
         address,
         country: hub?.creator.country,
-        productId: stage === "s2" ? stage2Pick : undefined,
-        variantId: variant ? choiceFromVariant(variant).id : undefined,
+        productId: stage2Pick,
+        variantId: variant?.id,
       }),
     });
     const data = await response.json();
@@ -173,14 +213,13 @@ export function HubApp() {
     await refresh();
   }
 
-  const stageLabel = hub?.creator.stage === "paid" ? "Stage 3 · Paid Ambassador Program" : hub?.creator.stage === "s2" ? "Stage 2 · Larger-Value Gift Unlock" : "Stage 1 · Starter Hero Gift";
+  const stageLabel = hub?.creator.stage === "paid" ? "Stage 3 · Paid Ambassador Program" : hub?.creator.stage === "s2" ? "Stage 2 · Larger-Value Gift Unlock" : "Stage 1 · Creator Bag";
   const stage1Order = hub?.orders.find((o) => o.stage === "s1" && o.status !== GIFT_DECLINED);
   const stage2Order = hub?.orders.find((o) => o.stage === "s2" && o.status !== GIFT_DECLINED);
   const stage1Declined = hub?.orders.find((o) => o.stage === "s1" && o.status === GIFT_DECLINED);
   const stage2Declined = hub?.orders.find((o) => o.stage === "s2" && o.status === GIFT_DECLINED);
   const openContract = hub?.contracts.find((c) => c.status !== "signed");
   const stage2Options = (hub?.catalog || []).filter((p) => p.stage2 && (hub?.creator.country === "US" || !p.usOnly));
-  const stage1Product = hub?.catalog.find((item) => item.id === hub.creator.stage1_product_id) || null;
   const stage2Product = hub?.catalog.find((item) => item.id === stage2Pick) || null;
 
   return (
@@ -221,7 +260,7 @@ export function HubApp() {
                     <button type="button" className="sent-again" onClick={() => { setSent(false); setEmail(""); }}>Use a different email</button>
                   </div>
                 )}
-                <p className="apply-note">Not on the team yet? <a href="/#apply">Apply here</a></p>
+                <p className="apply-note">Not on the team yet? <a href="https://www.modestvintageplayer.com/pages/creators-club">Apply here</a></p>
                 <p className="login-foot-note">Private access for MVP athletes &amp; creators</p>
               </div>
             </div>
@@ -360,16 +399,24 @@ export function HubApp() {
                         </>
                       ) : (
                         <>
-                          <p className="mc-title big">Confirm shipping and submit your $0 Stage 1 gift for MVP approval.</p>
+                          <p className="mc-title big">Build your Stage 1 Creator Bag, confirm shipping, and submit it for MVP approval.</p>
+                          <p className="mc-meta plain">Up to 2 items, US$250 RRP or under, maximum 1 racquet. Mix Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle.</p>
                           {stage1Declined ? <p className="mc-meta plain">The previous gift request was declined. You can submit again after checking sizing and shipping.</p> : null}
-                          {hub.creator.stage1_product_title ? <p className="mc-meta plain">{giftLabel(hub.creator.stage1_product_title, hub.creator.stage1_variant_title)}</p> : null}
-                          {stage1Product ? (
-                            <VariantFields product={stage1Product} selection={stage1Selection} onChange={setStage1Selection} idPrefix="hub-s1" />
-                          ) : null}
+                          <Stage1BagPicker
+                            products={hub.catalog}
+                            items={stage1Bag}
+                            selections={stage1Selections}
+                            country={(hub.creator.country === "CA" || hub.creator.country === "AU" ? hub.creator.country : "US")}
+                            idPrefix="hub-s1"
+                            onChange={(next, nextSelections) => {
+                              setStage1Bag(next);
+                              setStage1Selections(nextSelections);
+                            }}
+                          />
                           <label className="mc-meta plain">Shipping address
                             <input value={address} onChange={(e) => setAddress(e.target.value)} style={{ width: "100%", marginTop: 8, minHeight: 48, padding: "10px 12px", border: "1px solid rgba(1,51,8,.28)", background: "#FAF8F2" }} />
                           </label>
-                          <button type="button" className="btn s2" onClick={() => placeOrder("s1")}>Submit Stage 1 Gift for Approval</button>
+                          <button type="button" className="btn s2" onClick={() => placeOrder("s1")}>Submit Stage 1 Creator Bag for Approval</button>
                         </>
                       )}
                       {(hub.creator.stage === "s2" || hub.creator.stage === "paid") && !stage2Order ? (
@@ -442,7 +489,7 @@ export function HubApp() {
               <div className="wrap">
                 <p className="eyebrow center">Your progression</p>
                 <ol>
-                  <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Starter Hero Gift + 15% Commission</h3><p>Upload 5 unique stills in use + 1 unboxing or product-in-use video (min. 30s, clean files) within 45 days — no public post required.</p></li>
+                  <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Starter Creator Bag + 15% Commission</h3><p>Up to 2 items totalling US$250 RRP or under, maximum 1 racquet. Upload 5 unique stills in use + 1 unboxing or product-in-use video (min. 30s, clean files) within 45 days — no public post required.</p></li>
                   <li className={hub.creator.stage === "s2" ? "current" : ""}><span className="lvl">Stage 2</span><h3>Larger-Value Gift Unlock</h3><p>Unlocks Golf Bags &amp; Heavy Punching Bags once Stage 1 is complete. Deliverables: 5 unique images + 1 tagged social post + 1 clean video (min. 30s) within 45 days.</p></li>
                   <li className={hub.creator.stage === "paid" ? "current" : ""}><span className="lvl">Stage 3</span><h3>Paid Ambassador Program (3–6 months)</h3><p>Invite-only paid retainer for standout creators, at MVP&apos;s discretion.</p></li>
                 </ol>
@@ -451,7 +498,7 @@ export function HubApp() {
 
             <section className="strip">
               <div className="wrap cols">
-                <div className="col"><h3>Your Content &amp; Terms</h3><p>Stage 1: 5 unique stills in use + 1 unboxing &amp; reaction or product-in-use video (min. 30s, clean files) within 45 days. Stage 2: 5 unique images + 1 tagged social post + 1 video min. 30s within 45 days.</p></div>
+                <div className="col"><h3>Your Content &amp; Terms</h3><p>Stage 1 Creator Bag: up to 2 items, US$250 RRP or under, maximum 1 racquet. Content: 5 unique stills in use + 1 unboxing &amp; reaction or product-in-use video (min. 30s, clean files) within 45 days. Stage 2: 5 unique images + 1 tagged social post + 1 video min. 30s within 45 days.</p></div>
                 <div className="col"><h3>Brand &amp; Disclosure</h3><p>Real MVP photography and footage only. Please disclose your MVP partnership on sponsored posts. Content licence: indefinite for organic and website use; 12 months for paid advertising.</p></div>
                 <div className="col"><h3>Questions?</h3><p>Need sizing help, a shipping update, or shoot notes? Email us at <a href="mailto:info@themvp.co.nz">info@themvp.co.nz</a>.</p></div>
               </div>
@@ -466,14 +513,4 @@ export function HubApp() {
 
 function money(cents: number): string {
   return `$${(Number(cents || 0) / 100).toFixed(2)}`;
-}
-
-function parseOptions(value: string | null): Record<string, string> {
-  if (!value) return {};
-  try {
-    const parsed = JSON.parse(value) as Record<string, string>;
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
 }
