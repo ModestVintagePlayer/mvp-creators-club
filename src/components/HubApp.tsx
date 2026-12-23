@@ -185,9 +185,9 @@ export function HubApp() {
 
   return (
     <>
-      <header className="site-head">
+      <header className={!hub ? "site-head site-head-login" : "site-head"}>
         <div className="wrap">
-          <a href="/" aria-label="Modest Vintage Player, back to the Athlete & Creator Program"><img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" /></a>
+          <a className="site-logo" href="/" aria-label="Modest Vintage Player, back to the Athlete & Creator Program"><img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" /></a>
           {!hub ? (
             <div className="head-right"><a className="prog" href="/">Athlete &amp; Creator Program</a></div>
           ) : (
@@ -205,7 +205,7 @@ export function HubApp() {
                 <h1 id="loginTitle">Ambassador<br /><em style={{ fontStyle: "italic", fontWeight: 400 }}>Hub</em></h1>
                 {!sent ? (
                   <>
-                    <p className="helper">Enter your approved email address to receive a private sign-in link. MVP admin emails open Admin from this same form.</p>
+                    <p className="helper">Enter your approved email address to receive a private sign-in link.</p>
                     <form className={invalid ? "invalid" : ""} onSubmit={sendLink} noValidate>
                       <label htmlFor="em">Email address</label>
                       <input type="email" id="em" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
