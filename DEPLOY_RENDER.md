@@ -21,7 +21,9 @@ The persistent disk keeps the local database and creator uploads across redeploy
 | `PUBLIC_BASE_URL` | Public origin used in emailed links. Set to `https://creators.modestvintageplayer.com`. |
 | `DATA_DIR` | Persistent data root. Use `/var/data` on Render. Defaults to `./data` in local development. |
 | `SHOPIFY_STORE_DOMAIN` | Store domain, for example `modest-vintage-player.myshopify.com`. |
-| `SHOPIFY_ADMIN_ACCESS_TOKEN` | Admin API token with product, draft order, discount, and order read/write scopes. |
+| `SHOPIFY_ADMIN_ACCESS_TOKEN` | Optional Admin API token. If set, the app uses it directly. Otherwise it requests a token with the Dev Dashboard client credentials grant. |
+| `SHOPIFY_CLIENT_ID` | Dev Dashboard app Client ID. Used with `SHOPIFY_CLIENT_SECRET` when `SHOPIFY_ADMIN_ACCESS_TOKEN` is unset. |
+| `SHOPIFY_CLIENT_SECRET` | Dev Dashboard app Client secret. The app exchanges it for a short-lived Admin API token and refreshes that token automatically. |
 | `SHOPIFY_WEBHOOK_SECRET` | Secret used to verify Shopify webhook HMAC signatures. Required in production. |
 | `RESEND_API_KEY` | Resend API key for creator and admin email. |
 | `EMAIL_FROM` | From address for outbound email. |

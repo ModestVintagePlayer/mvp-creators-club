@@ -24,17 +24,118 @@ type ShopifyProductNode = {
   };
 };
 
+const TOKEN_REFRESH_SKEW_MS = 5 * 60 * 1000;
+const DEFAULT_TOKEN_EXPIRES_IN_S = 86400;
+
+type CachedShopifyToken = {
+  accessToken: string;
+  expiresAt: number;
+};
+
+const shopifyTokenCache = globalThis as unknown as {
+  mvpShopifyToken?: CachedShopifyToken;
+  mvpShopifyTokenInflight?: Promise<string>;
+};
+
+function shopifyStoreDomain(): string {
+  return process.env.SHOPIFY_STORE_DOMAIN?.trim() || "";
+}
+
+function shopifyAdminAccessToken(): string {
+  return process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim() || "";
+}
+
+function shopifyClientId(): string {
+  return process.env.SHOPIFY_CLIENT_ID?.trim() || "";
+}
+
+function shopifyClientSecret(): string {
+  return process.env.SHOPIFY_CLIENT_SECRET?.trim() || "";
+}
+
+function usingClientCredentials(): boolean {
+  return !shopifyAdminAccessToken() && Boolean(shopifyClientId() && shopifyClientSecret());
+}
+
+export function isShopifyConfigured(): boolean {
+  if (!shopifyStoreDomain()) return false;
+  if (shopifyAdminAccessToken()) return true;
+  return Boolean(shopifyClientId() && shopifyClientSecret());
+}
+
 export function shopifyConfigured(): boolean {
-  return Boolean(process.env.SHOPIFY_STORE_DOMAIN?.trim() && process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim());
+  return isShopifyConfigured();
 }
 
 function shopDomain(): string {
-  return (process.env.SHOPIFY_STORE_DOMAIN || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
+  return shopifyStoreDomain().replace(/^https?:\/\//, "").replace(/\/$/, "");
 }
 
-async function adminGraphql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+function clearShopifyAccessTokenCache(): void {
+  shopifyTokenCache.mvpShopifyToken = undefined;
+}
+
+async function requestClientCredentialsToken(): Promise<string> {
   const domain = shopDomain();
-  const token = process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim() || "";
+  const body = new URLSearchParams({
+    grant_type: "client_credentials",
+    client_id: shopifyClientId(),
+    client_secret: shopifyClientSecret(),
+  });
+  const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body,
+  });
+  if (!response.ok) {
+    throw new Error(`Shopify token request returned ${response.status}`);
+  }
+  const payload = (await response.json()) as { access_token?: string; expires_in?: number | string };
+  const accessToken = payload.access_token?.trim() || "";
+  if (!accessToken) {
+    throw new Error("Shopify token request returned no access_token");
+  }
+  const expiresInRaw = Number(payload.expires_in);
+  const expiresIn = Number.isFinite(expiresInRaw) && expiresInRaw > 0 ? expiresInRaw : DEFAULT_TOKEN_EXPIRES_IN_S;
+  shopifyTokenCache.mvpShopifyToken = {
+    accessToken,
+    expiresAt: Date.now() + expiresIn * 1000,
+  };
+  return accessToken;
+}
+
+export async function getShopifyAccessToken(): Promise<string> {
+  const staticToken = shopifyAdminAccessToken();
+  if (staticToken) return staticToken;
+
+  if (!shopifyClientId() || !shopifyClientSecret()) {
+    throw new Error("Shopify is not configured");
+  }
+
+  const cached = shopifyTokenCache.mvpShopifyToken;
+  if (cached && cached.expiresAt - Date.now() > TOKEN_REFRESH_SKEW_MS) {
+    return cached.accessToken;
+  }
+
+  if (shopifyTokenCache.mvpShopifyTokenInflight) {
+    return shopifyTokenCache.mvpShopifyTokenInflight;
+  }
+
+  shopifyTokenCache.mvpShopifyTokenInflight = requestClientCredentialsToken().finally(() => {
+    shopifyTokenCache.mvpShopifyTokenInflight = undefined;
+  });
+  return shopifyTokenCache.mvpShopifyTokenInflight;
+}
+
+async function shopifyAdminFetch(
+  query: string,
+  variables?: Record<string, unknown>,
+  retried = false,
+): Promise<Response> {
+  const domain = shopDomain();
+  const token = await getShopifyAccessToken();
   const response = await fetch(`https://${domain}/admin/api/${API_VERSION}/graphql.json`, {
     method: "POST",
     headers: {
@@ -43,6 +144,15 @@ async function adminGraphql<T>(query: string, variables?: Record<string, unknown
     },
     body: JSON.stringify({ query, variables }),
   });
+  if (response.status === 401 && usingClientCredentials() && !retried) {
+    clearShopifyAccessTokenCache();
+    return shopifyAdminFetch(query, variables, true);
+  }
+  return response;
+}
+
+async function adminGraphql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+  const response = await shopifyAdminFetch(query, variables);
   if (!response.ok) {
     throw new Error(`Shopify Admin API returned ${response.status}`);
   }
