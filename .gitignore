@@ -1,0 +1,10 @@
+node_modules
+.next
+.pglite
+data
+.env
+.env.*
+public/__cursor/assets
+*.log
+.DS_Store
+tsconfig.tsbuildinfo

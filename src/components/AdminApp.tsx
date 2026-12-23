@@ -1,0 +1,731 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { SPORT_NAMES, sportLabelList } from "@/lib/catalog";
+import { giftAwaitingAdmin, giftCanFulfil, giftStatusLabel } from "@/lib/gifts";
+import { socialLinks } from "@/lib/socials";
+
+type Creator = {
+  id: string;
+  full_name: string;
+  email: string;
+  handle: string | null;
+  instagram: string | null;
+  tiktok: string | null;
+  youtube: string | null;
+  sports: string[];
+  stage: string;
+  location_label: string | null;
+  country: string;
+  stage1_product_id: string | null;
+  stage1_product_title: string | null;
+  stage1_product_image: string | null;
+  stage1_variant_title: string | null;
+  terms_accepted_at: string | null;
+  collabs_invited_at: string | null;
+  collabs_code: string | null;
+  discount_code: string | null;
+  discount_status: string | null;
+  referral_link: string | null;
+  payout_method: string | null;
+  payout_email: string | null;
+  next_steps_open: boolean | null;
+  notes: string | null;
+  address_line: string;
+  approved_at: string | null;
+};
+type Order = { id: string; creator_id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; status: string; tracking_number: string | null; created_at: string; variant_title: string | null };
+type Upload = { id: string; creator_id: string; kind: string; title: string; mime_type: string; status: string; created_at: string; scaled_paid_ad?: boolean; bonus_earned_at?: string | null };
+type Contract = { id: string; creator_id: string; title: string; reference: string; status: string; signed_at: string | null; created_at: string };
+type Email = { id: string; template: string; recipient: string; subject: string; status: string; provider: string; created_at: string; body_html: string };
+type PayoutRow = { creatorId: string; name: string; email: string; discountCode: string | null; payoutMethod: string | null; payoutEmail: string | null; pendingCents: number; approvedCents: number; paidCents: number };
+
+const STAGE_LABEL: Record<string, string> = { pending: "Pending Approval", s1: "Stage 1", s2: "Stage 2", paid: "Paid Program 3–6 mo", declined: "Declined" };
+
+export function AdminApp() {
+  const [ready, setReady] = useState(false);
+  const [admin, setAdmin] = useState(false);
+  const [missingKey, setMissingKey] = useState(false);
+  const [keyInput, setKeyInput] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [tab, setTab] = useState("roster");
+  const [sport, setSport] = useState("all");
+  const [stage, setStage] = useState("all");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [creators, setCreators] = useState<Creator[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [contracts, setContracts] = useState<Contract[]>([]);
+  const [emails, setEmails] = useState<Email[]>([]);
+  const [toast, setToast] = useState("");
+  const [emailView, setEmailView] = useState<Email | null>(null);
+  const [paidTerms, setPaidTerms] = useState("Monthly retainer for standout content, reviewed with the creator.");
+  const [paidMonths, setPaidMonths] = useState(3);
+  const [embedUrl, setEmbedUrl] = useState("");
+  const [embedDraft, setEmbedDraft] = useState("");
+  const [followUpId, setFollowUpId] = useState<string | null>(null);
+  const [codeDraft, setCodeDraft] = useState<Record<string, string>>({});
+  const [payouts, setPayouts] = useState<PayoutRow[]>([]);
+  const [payAmount, setPayAmount] = useState<Record<string, string>>({});
+  const [payNote, setPayNote] = useState<Record<string, string>>({});
+
+  async function loadSession() {
+    const response = await fetch("/api/admin/session");
+    const data = await response.json();
+    setAdmin(Boolean(data.admin));
+    setMissingKey(Boolean(data.missingKey));
+    setReady(true);
+    if (data.admin) await loadState();
+  }
+
+  async function loadState() {
+    const response = await fetch("/api/admin/state");
+    if (!response.ok) return;
+    const data = await response.json();
+    setCreators(data.creators || []);
+    setOrders(data.orders || []);
+    setUploads(data.uploads || []);
+    setContracts(data.contracts || []);
+    setEmails(data.emails || []);
+    setPayouts(data.payouts || []);
+    setEmbedUrl(data.instagramEmbedUrl || "");
+    setEmbedDraft(data.instagramEmbedUrl || "");
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const review = params.get("review");
+    const nextTab = params.get("tab");
+    if (review) setSelected(review);
+    if (nextTab === "gifts" || nextTab === "content" || nextTab === "contracts" || nextTab === "emails" || nextTab === "roster" || nextTab === "payouts") {
+      setTab(nextTab);
+    }
+    loadSession();
+  }, []);
+
+  async function login() {
+    const response = await fetch("/api/admin/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key: keyInput }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      setLoginError(data.error || "Could not sign in.");
+      return;
+    }
+    setAdmin(true);
+    await loadState();
+  }
+
+  async function previewCreator(id: string) {
+    const response = await fetch("/api/admin/preview-creator", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ creatorId: id }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      setToast(data.error || "Preview could not be opened.");
+      return;
+    }
+    window.location.href = data.hub || "/hub";
+  }
+
+  async function act(action: string, id: string, extra?: Record<string, unknown>) {
+    const response = await fetch("/api/admin/action", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, id, ...extra }),
+    });
+    const data = await response.json();
+    setToast(response.ok ? (action === "approve" ? "Approved. Next steps are ready." : action === "sync_orders" ? "Shopify orders synced." : action === "mark_paid" ? "Payout marked paid." : "Saved.") : data.error || "Action failed.");
+    if (response.ok && action === "approve") {
+      setFollowUpId(id);
+      setSelected(id);
+    }
+    await loadState();
+    return response.ok;
+  }
+
+  const filtered = useMemo(() => creators.filter((c) => {
+    const okSport = sport === "all" || (c.sports || []).includes(sport);
+    const okStage = stage === "all" || c.stage === stage;
+    return okSport && okStage;
+  }), [creators, sport, stage]);
+
+  const current = creators.find((c) => c.id === selected) || null;
+  const pendingApplications = creators.filter((c) => c.stage === "pending");
+  const pendingGifts = orders.filter((o) => giftAwaitingAdmin(o.status));
+  const pendingCount = pendingApplications.length + pendingGifts.length;
+  const nextStepCreators = creators.filter((c) => {
+    if (c.stage === "pending" || c.stage === "declined") return false;
+    return c.id === followUpId || Boolean(c.next_steps_open);
+  });
+
+  if (!ready) return <p style={{ padding: 40 }}>Loading admin…</p>;
+
+  if (!admin) {
+    return (
+      <main style={{ minHeight: "100vh", background: "#FAF8F2", color: "#1E2A20", fontFamily: "Jost, sans-serif", padding: 48 }}>
+        <img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" style={{ width: 220 }} />
+        <h1 style={{ fontFamily: "Cormorant Garamond, serif", color: "#013308", fontWeight: 500 }}>Admin sign-in</h1>
+        <p>Enter the admin access key to review applications, gifts, content, and agreements. You can also request a private Admin sign-in link from the Creator Hub with an MVP admin email.</p>
+        {missingKey ? <p>Admin access is not configured yet. Set ADMIN_ACCESS_KEY, then return here. You can also request a private Admin sign-in link from the Creator Hub with an MVP admin email.</p> : null}
+        <input value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="Admin access key" style={{ display: "block", width: "min(420px,100%)", minHeight: 48, margin: "16px 0", padding: "0 12px" }} />
+        <button type="button" onClick={login} style={{ minHeight: 48, padding: "0 24px", background: "#013308", color: "#FAF8F2", border: 0 }}>Open Admin</button>
+        {loginError ? <p>{loginError}</p> : null}
+        <p><a href="/">Welcome page</a></p>
+      </main>
+    );
+  }
+
+  return (
+    <>
+      <header className="site-head">
+        <div className="wrap">
+          <div className="brand">
+            <a href="/"><img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" /></a>
+            <span className="lbl">Admin · Athlete &amp; Creator Program</span>
+          </div>
+          <nav className="head-links">
+            <a className="plain" href="/">Welcome Page</a>
+            <a className="plain" href="/hub">Creator Hub</a>
+          </nav>
+        </div>
+      </header>
+      <div className="tabsbar">
+        <div className="wrap">
+          <nav className="tabs" role="tablist">
+            {[
+              ["roster", "Roster"],
+              ["gifts", "Gifts Received"],
+              ["content", "Content Library"],
+              ["contracts", "Contracts Hub"],
+              ["payouts", "Payouts"],
+              ["emails", "Email Log"],
+            ].map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
+            ))}
+          </nav>
+        </div>
+      </div>
+      {tab === "roster" ? (
+      <section className="pending-queue wrap" aria-labelledby="pendingQueueTitle">
+        <div className="pending-head">
+          <div>
+            <p className="eyebrow">Triage</p>
+            <h1 id="pendingQueueTitle">Pending <em>Requests</em></h1>
+            <p>Approve or decline applications, then confirm the 10% follower code and gift-order next steps without leaving this queue.</p>
+          </div>
+          <span className="pending-count" aria-label={`${pendingCount} pending requests`}>{pendingCount}</span>
+        </div>
+        {pendingCount === 0 ? <p className="pending-empty">No pending applications or gift orders.</p> : null}
+        <div className="pending-list">
+          {pendingApplications.map((c) => (
+            <article className="pending-card" key={c.id}>
+              <div className="pending-pack">
+                {c.stage1_product_image ? <img src={c.stage1_product_image} alt="" /> : null}
+              </div>
+              <div className="pending-body">
+                <p className="pending-k">Pending application</p>
+                <h2>{c.full_name}</h2>
+                <p className="pending-meta">{c.email} · {c.country} · {sportLabelList(c.sports || [])}</p>
+                <p className="pending-meta">{c.stage1_product_title || "No Stage 1 piece"}{c.stage1_variant_title ? ` · ${c.stage1_variant_title}` : ""}</p>
+                <p className="pending-meta">{c.terms_accepted_at ? `Terms accepted ${new Date(c.terms_accepted_at).toLocaleString()}` : "Terms timestamp not recorded"}</p>
+                <SocialLinks creator={c} />
+              </div>
+              <div className="pending-acts">
+                <button type="button" className="mini solid" onClick={() => act("approve", c.id)}>Approve</button>
+                <button type="button" className="mini" onClick={() => act("decline", c.id)}>Decline</button>
+              </div>
+            </article>
+          ))}
+          {pendingGifts.map((o) => {
+            const creator = creators.find((c) => c.id === o.creator_id);
+            return (
+              <article className="pending-card gift" key={o.id}>
+                <div className="pending-pack">
+                  {o.product_image ? <img src={o.product_image} alt="" /> : null}
+                </div>
+                <div className="pending-body">
+                  <p className="pending-k">Pending gift order approval</p>
+                  <h2>{creator?.full_name || "Creator"}</h2>
+                  <p className="pending-meta">{creator?.email} · {creator?.country} · {o.stage === "s2" ? "Stage 2" : "Stage 1"}</p>
+                  <p className="pending-meta">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""} · {giftStatusLabel(o.status)}</p>
+                  {creator ? <SocialLinks creator={creator} /> : null}
+                </div>
+                <div className="pending-acts">
+                  <button type="button" className="mini solid" onClick={() => act("approve_gift", o.id)}>Approve &amp; Create Shopify Gift Order</button>
+                  {o.status !== "held" ? <button type="button" className="mini" onClick={() => act("hold_gift", o.id)}>Hold</button> : null}
+                  <button type="button" className="mini" onClick={() => act("decline_gift", o.id)}>Decline</button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+        {nextStepCreators.length > 0 ? (
+          <div className="next-steps">
+            <p className="eyebrow">Next Steps</p>
+            {nextStepCreators.map((c) => {
+              const pendingGift = orders.find((o) => o.creator_id === c.id && giftAwaitingAdmin(o.status));
+              const hasContent = uploads.some((u) => u.creator_id === c.id);
+              const code = codeDraft[c.id] ?? c.discount_code ?? "";
+              return (
+                <article className={`next-card${c.id === followUpId ? " fresh" : ""}`} key={c.id}>
+                  <h2>{c.full_name}</h2>
+                  <ol>
+                    <li className="done">Approval &amp; Creator Hub email sent ✓</li>
+                    <li>
+                      10% follower code {c.discount_status === "pending" ? "· Shopify create pending" : c.discount_status === "mock" ? "· saved locally until Shopify is connected" : "· live"}
+                      <div className="collabs-row">
+                        <input value={code} onChange={(e) => setCodeDraft((prev) => ({ ...prev, [c.id]: e.target.value.toUpperCase() }))} placeholder="FIRSTNAME10" aria-label={`Discount code for ${c.full_name}`} />
+                        <button type="button" className="mini solid" onClick={() => act("update_discount_code", c.id, { code })}>Save code</button>
+                        {c.referral_link ? <a className="mini" href={c.referral_link} target="_blank" rel="noopener noreferrer">Referral link</a> : null}
+                      </div>
+                    </li>
+                    <li>
+                      {hasContent ? "Next stage actions ready" : "Next stage actions unlock once they submit content"}
+                      <div className="acts">
+                        {pendingGift ? <button type="button" className="mini solid" onClick={() => act("approve_gift", pendingGift.id)}>Approve &amp; Create Shopify Gift Order</button> : null}
+                        <button type="button" className="mini" disabled={c.stage !== "s1" || !hasContent} onClick={() => act("stage2", c.id)}>Invite to Stage 2</button>
+                        <button type="button" className="mini" disabled={c.stage === "paid" || !hasContent} onClick={() => act("paid", c.id, { months: paidMonths, terms: paidTerms })}>Invite to Stage 3 Paid 3–6 mo</button>
+                      </div>
+                    </li>
+                  </ol>
+                </article>
+              );
+            })}
+          </div>
+        ) : null}
+      </section>
+      ) : null}
+      {tab === "roster" ? (
+      <div className="embed-settings wrap">
+        <div>
+          <p className="eyebrow">Creator Hub lookbook</p>
+          <p>Optional Instagram embed. Leave blank to show only the curated MVP lookbook. Use an https URL from behold.so, snapwidget.com, or instagram.com.</p>
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            act("set_instagram_embed", "hub", { url: embedDraft });
+          }}
+        >
+          <input value={embedDraft} onChange={(event) => setEmbedDraft(event.target.value)} placeholder="https://w.behold.so/…" aria-label="Instagram embed URL" />
+          <button type="submit" className="mini solid">Save embed</button>
+          {embedUrl ? <button type="button" className="mini" onClick={() => { setEmbedDraft(""); act("set_instagram_embed", "hub", { url: "" }); }}>Clear</button> : null}
+        </form>
+      </div>
+      ) : null}
+      <main className="wrap">
+        {tab === "roster" ? (
+          <section>
+            <div className="intro">
+              <div>
+                <p className="eyebrow">All Creators &amp; Pending Applications</p>
+                <h1>Creator <em>Roster</em></h1>
+                <p>Review applications, track gifts and content, and mark Scaled Paid Ad ($200 Bonus Earned) once a piece scales past US$1,000 in paid ad spend.</p>
+              </div>
+            </div>
+            <div className="stats">
+              <div className="stat"><b>{creators.filter((c) => c.stage !== "pending" && c.stage !== "declined").length}</b><span>Active Creators</span></div>
+              <div className="stat"><b>{creators.filter((c) => c.stage === "pending").length}</b><span>Pending Applications</span></div>
+              <div className="stat"><b>{creators.filter((c) => c.stage === "s1").length}</b><span>Stage 1</span></div>
+              <div className="stat"><b>{creators.filter((c) => c.stage === "s2").length}</b><span>Stage 2 Unlocked</span></div>
+              <div className="stat"><b>{creators.filter((c) => c.stage === "paid").length}</b><span>Paid Program (3–6 mo)</span></div>
+            </div>
+            <div className="filters">
+              <div className="fgroup"><span className="fl">Sport</span>
+                {[["all", "All Sports"], ["golf", "Golf"], ["boxing", "Boxing & MMA"], ["racquet", "Racquet Sports"], ["lifestyle", "Lifestyle"]].map(([id, label]) => (
+                  <button key={id} type="button" className="pill" aria-pressed={sport === id} onClick={() => setSport(id)}>{label}</button>
+                ))}
+              </div>
+              <div className="fgroup"><span className="fl">Stage</span>
+                {[["all", "All Stages"], ["pending", "Pending Approval"], ["s1", "Stage 1"], ["s2", "Stage 2"], ["paid", "Paid Program 3–6 mo"]].map(([id, label]) => (
+                  <button key={id} type="button" className="pill" aria-pressed={stage === id} onClick={() => setStage(id)}>{label}</button>
+                ))}
+              </div>
+            </div>
+            <div className={`roster-layout${current ? " with-drawer" : ""}`}>
+              <div className="panel">
+                <table className="desk">
+                  <thead><tr><th>Creator</th><th>Sport(s)</th><th>Stage</th><th>Gifts</th><th>Content</th><th>Contract</th><th className="r">Actions</th></tr></thead>
+                  <tbody>
+                    {filtered.map((c) => (
+                      <tr key={c.id} className={selected === c.id ? "sel" : ""} onClick={() => setSelected(c.id)}>
+                        <td className="who"><span className="nm">{c.full_name}</span><span className="hd">{c.email}</span><SocialLinks creator={c} /></td>
+                        <td className="sp">{sportLabelList(c.sports || [])}</td>
+                        <td><span className={`badge ${c.stage === "pending" ? "pending" : c.stage === "s2" ? "s2" : c.stage === "paid" ? "paid" : ""}`}>{STAGE_LABEL[c.stage] || c.stage}</span></td>
+                        <td>{orders.filter((o) => o.creator_id === c.id).length}</td>
+                        <td>{uploads.filter((u) => u.creator_id === c.id && u.scaled_paid_ad).length ? `${uploads.filter((u) => u.creator_id === c.id && u.scaled_paid_ad).length} bonus earned` : uploads.filter((u) => u.creator_id === c.id && u.status !== "approved").length ? `${uploads.filter((u) => u.creator_id === c.id && u.status !== "approved").length} to review` : uploads.filter((u) => u.creator_id === c.id).length ? "Approved" : "—"}</td>
+                        <td>{contracts.filter((k) => k.creator_id === c.id).slice(-1)[0]?.status || "Not issued"}</td>
+                        <td className="r">
+                          {c.stage === "pending" ? (
+                            <div className="acts">
+                              <button type="button" className="mini solid" onClick={(e) => { e.stopPropagation(); act("approve", c.id); }}>Approve</button>
+                              <button type="button" className="mini" onClick={(e) => { e.stopPropagation(); act("decline", c.id); }}>Decline</button>
+                            </div>
+                          ) : (
+                            <button type="button" className="mini" onClick={(e) => { e.stopPropagation(); setSelected(c.id); }}>Manage</button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="mcards">
+                  {filtered.map((c) => (
+                    <article key={c.id} className={`mcard${selected === c.id ? " sel" : ""}`} onClick={() => setSelected(c.id)}>
+                      <div className="top">
+                        <div className="who"><span className="nm">{c.full_name}</span><span className="hd">{c.email}</span><SocialLinks creator={c} /></div>
+                        <span className={`badge ${c.stage === "pending" ? "pending" : c.stage === "s2" ? "s2" : c.stage === "paid" ? "paid" : ""}`}>{STAGE_LABEL[c.stage] || c.stage}</span>
+                      </div>
+                      <div className="meta">
+                        <span>{sportLabelList(c.sports || [])}</span>
+                        <span>{orders.filter((o) => o.creator_id === c.id).length} gifts</span>
+                        <span>{uploads.filter((u) => u.creator_id === c.id && u.scaled_paid_ad).length ? `${uploads.filter((u) => u.creator_id === c.id && u.scaled_paid_ad).length} bonus earned` : uploads.filter((u) => u.creator_id === c.id && u.status !== "approved").length ? `${uploads.filter((u) => u.creator_id === c.id && u.status !== "approved").length} to review` : uploads.filter((u) => u.creator_id === c.id).length ? "Content approved" : "No content yet"}</span>
+                        <span>{contracts.filter((k) => k.creator_id === c.id).slice(-1)[0]?.status || "Not issued"}</span>
+                      </div>
+                      <div className="acts">
+                        {c.stage === "pending" ? (
+                          <>
+                            <button type="button" className="mini solid" onClick={(e) => { e.stopPropagation(); act("approve", c.id); }}>Approve</button>
+                            <button type="button" className="mini" onClick={(e) => { e.stopPropagation(); act("decline", c.id); }}>Decline</button>
+                          </>
+                        ) : (
+                          <button type="button" className="mini" onClick={(e) => { e.stopPropagation(); setSelected(c.id); }}>Manage</button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+              {current ? (
+                <aside className="drawer">
+                  <div className="d-head">
+                    <button type="button" className="close" onClick={() => setSelected(null)} aria-label="Close creator detail">×</button>
+                    <p className="eyebrow">Creator Detail</p>
+                    <h2>{current.full_name}</h2>
+                    <div className="hd">{current.email}</div>
+                    <SocialLinks creator={current} />
+                    <div className="d-meta"><span className="badge">{STAGE_LABEL[current.stage]}</span><span className="loc">{current.location_label || current.country}</span></div>
+                    <p className="hd">{current.address_line}</p>
+                    {current.stage1_product_title ? <p className="hd">Stage 1 piece: {current.stage1_product_title}{current.stage1_variant_title ? ` · ${current.stage1_variant_title}` : ""}</p> : null}
+                    {current.terms_accepted_at ? <p className="hd">Terms accepted: {new Date(current.terms_accepted_at).toLocaleString()}</p> : null}
+                    {current.stage !== "pending" && current.stage !== "declined" ? (
+                      <button type="button" className="mini" onClick={() => previewCreator(current.id)}>Preview as Creator</button>
+                    ) : null}
+                    {current.notes ? <p className="hd">{current.notes}</p> : null}
+                    {current.stage !== "pending" && current.stage !== "declined" ? (
+                      <div className="collabs-row">
+                        <input
+                          value={codeDraft[current.id] ?? current.discount_code ?? ""}
+                          onChange={(e) => setCodeDraft((prev) => ({ ...prev, [current.id]: e.target.value.toUpperCase() }))}
+                          aria-label={`Discount code for ${current.full_name}`}
+                        />
+                        <button type="button" className="mini solid" onClick={() => act("update_discount_code", current.id, { code: codeDraft[current.id] ?? current.discount_code ?? "" })}>Save code</button>
+                      </div>
+                    ) : null}
+                    {current.referral_link ? <p className="hd">{current.referral_link}</p> : null}
+                    {current.payout_email ? <p className="hd">Payout: {current.payout_method} · {current.payout_email}</p> : null}
+                    <p className="hd">Paid ad bonuses earned: {uploads.filter((u) => u.creator_id === current.id && u.scaled_paid_ad).length}</p>
+                  </div>
+                  <div className="d-sec">
+                    <h3>Content &amp; Paid Ad Bonus <span>{uploads.filter((u) => u.creator_id === current.id && u.scaled_paid_ad).length}</span></h3>
+                    {uploads.filter((u) => u.creator_id === current.id).length === 0 ? <p className="d-none">No content uploaded yet.</p> : null}
+                    {uploads.filter((u) => u.creator_id === current.id).map((u) => (
+                      <div className="c-row" key={u.id}>
+                        <div className="thumb">{u.mime_type.startsWith("video/") ? null : <img src={`/api/files/${u.id}`} alt="" />}</div>
+                        <div><div className="t">{u.title}</div><div className="m">{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : u.status}</div></div>
+                        <button type="button" className={`mini${u.scaled_paid_ad ? " solid" : ""}`} onClick={() => act("toggle_scaled_ad", u.id)}>{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : "Mark Scaled Paid Ad ($200 Bonus Earned)"}</button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="d-sec">
+                    <h3>Gifts Received <span>{orders.filter((o) => o.creator_id === current.id).length}</span></h3>
+                    {orders.filter((o) => o.creator_id === current.id).map((o) => (
+                      <div className="g-row" key={o.id}>
+                        <div className="thumb">{o.product_image ? <img src={o.product_image} alt="" /> : null}</div>
+                        <div><div className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div><div className="m">{o.shopify_order_ref || "Awaiting Shopify order"} · {giftStatusLabel(o.status)}</div></div>
+                        {giftAwaitingAdmin(o.status) ? (
+                          <div className="acts">
+                            <button type="button" className="mini solid" onClick={() => act("approve_gift", o.id)}>Approve &amp; Create Shopify Gift Order</button>
+                            {o.status !== "held" ? <button type="button" className="mini" onClick={() => act("hold_gift", o.id)}>Hold</button> : null}
+                            <button type="button" className="mini" onClick={() => act("decline_gift", o.id)}>Decline</button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="d-prog">
+                    <h3>Progression</h3>
+                    {current.stage === "pending" ? (
+                      <div className="approve-row">
+                        <button type="button" className="prog-btn" onClick={() => act("approve", current.id)}><b>Approve Application</b><small>Moves to Stage 1 and issues the Stage 1 agreement.</small></button>
+                        <button type="button" className="prog-btn alt" onClick={() => act("decline", current.id)}><b>Decline</b><small>Politely declines this application.</small></button>
+                      </div>
+                    ) : current.stage === "declined" ? <p className="prog-note">This application was declined.</p> : (
+                      <>
+                        <button type="button" className="prog-btn" disabled={current.stage !== "s1"} onClick={() => act("stage2", current.id)}><b>{current.stage === "s1" ? "Invite to Stage 2" : "Stage 2 Unlocked"}</b><small>Unlocks Golf Bags, Heavy Punching Bags &amp; full pack + auto-generates Stage 2 addendum.</small></button>
+                        <label className="prog-note">Paid program duration
+                          <select value={paidMonths} onChange={(e) => setPaidMonths(Number(e.target.value))} style={{ marginLeft: 8 }}>
+                            <option value={3}>3 months</option><option value={4}>4 months</option><option value={5}>5 months</option><option value={6}>6 months</option>
+                          </select>
+                        </label>
+                        <textarea value={paidTerms} onChange={(e) => setPaidTerms(e.target.value)} style={{ width: "100%", minHeight: 72, marginTop: 8 }} />
+                        <button type="button" className="prog-btn alt" disabled={current.stage === "paid"} onClick={() => act("paid", current.id, { months: paidMonths, terms: paidTerms })}><b>{current.stage === "paid" ? "In Paid Program (3–6 mo)" : "Invite to Paid Program (3–6 mo)"}</b><small>By MVP discretion — triggers the paid agreement.</small></button>
+                      </>
+                    )}
+                  </div>
+                </aside>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        {tab === "gifts" ? (
+          <section>
+            <div className="view-head"><div><p className="eyebrow">Gifts Received</p><h1>Gifted <em>pieces</em></h1><p>Creator gift requests wait here until MVP Admin approval. Shopify orders are created only after Approve &amp; Create Shopify Gift Order.</p></div></div>
+            <div className="panel">
+              <table className="desk gift-tbl">
+                <thead><tr><th>Product</th><th>Creator</th><th>Stage</th><th>Order</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {orders.map((o) => {
+                    const creator = creators.find((c) => c.id === o.creator_id);
+                    return (
+                      <tr key={o.id} className={giftAwaitingAdmin(o.status) ? "gift-pending" : undefined}>
+                        <td><div className="prod"><div className="thumb">{o.product_image ? <img src={o.product_image} alt="" /> : null}</div><span className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</span></div></td>
+                        <td>{creator?.full_name}{creator ? <SocialLinks creator={creator} /> : null}</td>
+                        <td>{o.stage === "s2" ? "Stage 2" : "Stage 1"}</td>
+                        <td>{o.shopify_order_ref || "—"}</td>
+                        <td>{giftStatusLabel(o.status)}{o.tracking_number ? ` · ${o.tracking_number}` : ""}</td>
+                        <td>
+                          <div className="acts">
+                            {giftAwaitingAdmin(o.status) ? (
+                              <>
+                                <button type="button" className="mini solid" onClick={() => act("approve_gift", o.id)}>Approve &amp; Create Shopify Gift Order</button>
+                                {o.status !== "held" ? <button type="button" className="mini" onClick={() => act("hold_gift", o.id)}>Hold</button> : null}
+                                <button type="button" className="mini" onClick={() => act("decline_gift", o.id)}>Decline</button>
+                              </>
+                            ) : null}
+                            {giftCanFulfil(o.status) ? (
+                              <>
+                                <button type="button" className="mini" onClick={() => act("dispatch", o.id, { tracking: o.tracking_number || "TRACKING-PENDING" })}>Mark dispatched</button>
+                                <button type="button" className="mini" onClick={() => act("deliver", o.id)}>Mark delivered</button>
+                              </>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="mlist">
+                {orders.map((o) => {
+                  const creator = creators.find((c) => c.id === o.creator_id);
+                  return (
+                    <article className={`mrow${giftAwaitingAdmin(o.status) ? " gift-pending" : ""}`} key={o.id}>
+                      <div className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div>
+                      <div className="m">{creator?.full_name} · {o.stage === "s2" ? "Stage 2" : "Stage 1"} · {o.shopify_order_ref || "Awaiting Shopify order"} · {giftStatusLabel(o.status)}{o.tracking_number ? ` · ${o.tracking_number}` : ""}</div>
+                      {creator ? <SocialLinks creator={creator} /> : null}
+                      <div className="acts">
+                        {giftAwaitingAdmin(o.status) ? (
+                          <>
+                            <button type="button" className="mini solid" onClick={() => act("approve_gift", o.id)}>Approve &amp; Create Shopify Gift Order</button>
+                            {o.status !== "held" ? <button type="button" className="mini" onClick={() => act("hold_gift", o.id)}>Hold</button> : null}
+                            <button type="button" className="mini" onClick={() => act("decline_gift", o.id)}>Decline</button>
+                          </>
+                        ) : null}
+                        {giftCanFulfil(o.status) ? (
+                          <>
+                            <button type="button" className="mini" onClick={() => act("dispatch", o.id, { tracking: o.tracking_number || "TRACKING-PENDING" })}>Mark dispatched</button>
+                            <button type="button" className="mini" onClick={() => act("deliver", o.id)}>Mark delivered</button>
+                          </>
+                        ) : null}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {tab === "content" ? (
+          <section>
+            <div className="view-head"><div><p className="eyebrow">Content Library</p><h1>Content produced <em>&amp; shared</em></h1><p>Uploaded creator stills and videos. Mark a piece Scaled Paid Ad ($200 Bonus Earned) once it scales past US$1,000 in paid ad spend.</p></div></div>
+            <p className="prog-note" style={{ marginBottom: 18 }}>{uploads.filter((u) => u.scaled_paid_ad).length} asset{uploads.filter((u) => u.scaled_paid_ad).length === 1 ? "" : "s"} marked for the US$200 paid ad bonus.</p>
+            <div className="cgrid">
+              {uploads.map((u) => {
+                const creator = creators.find((c) => c.id === u.creator_id);
+                return (
+                  <article className="ccard" key={u.id}>
+                    <div className="ph">
+                      {u.mime_type.startsWith("video/") ? <video src={`/api/files/${u.id}`} controls style={{ width: "100%", height: "100%" }} /> : <img src={`/api/files/${u.id}`} alt={u.title} />}
+                    </div>
+                    <div className="body">
+                      <span className="ty">{u.kind}</span>
+                      <div className="t">{u.title}</div>
+                      <div className="m">{creator?.full_name} · {u.status}{u.scaled_paid_ad ? " · Scaled Paid Ad ($200 Bonus Earned)" : ""}</div>
+                      <div className="foot">
+                        <div className="btns">
+                          {u.status !== "approved" ? <button type="button" className="mini solid" onClick={() => act("approve_content", u.id)}>Approve</button> : null}
+                          {u.status !== "changes" ? <button type="button" className="mini" onClick={() => act("revise_content", u.id, { note: "Please send a clean revision." })}>Request Revision</button> : null}
+                          <button type="button" className={`mini bonus${u.scaled_paid_ad ? " solid" : ""}`} onClick={() => act("toggle_scaled_ad", u.id)}>{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : "Mark Scaled Paid Ad ($200 Bonus Earned)"}</button>
+                          <a className="mini" href={`/api/files/${u.id}`} download>Download</a>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {tab === "contracts" ? (
+          <section>
+            <div className="view-head"><div><p className="eyebrow">Contracts Hub · Auto-Generated &amp; Stored</p><h1>Creator <em>agreements</em></h1></div></div>
+            <div className="k-summary">
+              <div><b>{contracts.length}</b><span>Agreements Stored</span></div>
+              <div><b>{contracts.filter((c) => c.status === "signed").length}</b><span>Signed</span></div>
+              <div><b>{contracts.filter((c) => c.status !== "signed").length}</b><span>Awaiting Signature</span></div>
+            </div>
+            <div className="panel">
+              <table className="desk k-tbl">
+                <thead><tr><th>Agreement</th><th>Creator</th><th>Status</th><th>Date</th><th className="r">Actions</th></tr></thead>
+                <tbody>
+                  {contracts.map((k) => (
+                    <tr key={k.id}>
+                      <td><div className="t">{k.title}</div><div className="ref">{k.reference}</div></td>
+                      <td>{creators.find((c) => c.id === k.creator_id)?.full_name}</td>
+                      <td>{k.status}</td>
+                      <td>{new Date(k.signed_at || k.created_at).toLocaleDateString()}</td>
+                      <td className="r"><a className="mini" href={`/api/agreements/${k.id}`} target="_blank" rel="noreferrer">View</a> <a className="mini" href={`/api/agreements/${k.id}?download=1`}>Download</a></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mlist">
+                {contracts.map((k) => (
+                  <article className="mrow" key={k.id}>
+                    <div className="t">{k.title}</div>
+                    <div className="m">{creators.find((c) => c.id === k.creator_id)?.full_name} · {k.status} · {k.reference} · {new Date(k.signed_at || k.created_at).toLocaleDateString()}</div>
+                    <div className="acts">
+                      <a className="mini" href={`/api/agreements/${k.id}`} target="_blank" rel="noreferrer">View</a>
+                      <a className="mini" href={`/api/agreements/${k.id}?download=1`}>Download</a>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {tab === "payouts" ? (
+          <section>
+            <div className="view-head">
+              <div>
+                <p className="eyebrow">Monthly payouts</p>
+                <h1>Affiliate <em>ledger</em></h1>
+                <p>15% commission on net product sales, held for 30 days, then ready to pay. Sync Shopify orders to refresh attribution, refunds, and cancellations.</p>
+              </div>
+            </div>
+            <div className="collabs-row" style={{ marginBottom: 18 }}>
+              <button type="button" className="mini solid" onClick={() => act("sync_orders", "shopify")}>Sync Shopify Orders</button>
+              <a className="mini" href="/api/admin/payouts/export">Export Monthly Payout CSV</a>
+            </div>
+            <div className="panel">
+              <table className="desk">
+                <thead><tr><th>Creator</th><th>Payout method</th><th>Pending</th><th>Approved to pay</th><th>Paid</th><th>Mark paid</th></tr></thead>
+                <tbody>
+                  {payouts.map((row) => (
+                    <tr key={row.creatorId}>
+                      <td><div className="who"><span className="nm">{row.name}</span><span className="hd">{row.discountCode || "No code yet"}</span></div></td>
+                      <td>{row.payoutEmail ? `${row.payoutMethod} · ${row.payoutEmail}` : "Not saved"}</td>
+                      <td>{money(row.pendingCents)}</td>
+                      <td>{money(row.approvedCents)}</td>
+                      <td>{money(row.paidCents)}</td>
+                      <td>
+                        <div className="collabs-row">
+                          <input value={payAmount[row.creatorId] ?? (row.approvedCents / 100).toFixed(2)} onChange={(e) => setPayAmount((prev) => ({ ...prev, [row.creatorId]: e.target.value }))} aria-label={`Payout amount for ${row.name}`} />
+                          <input value={payNote[row.creatorId] ?? ""} onChange={(e) => setPayNote((prev) => ({ ...prev, [row.creatorId]: e.target.value }))} placeholder="Reference note" aria-label={`Payout note for ${row.name}`} />
+                          <button type="button" className="mini solid" disabled={row.approvedCents <= 0} onClick={() => act("mark_paid", row.creatorId, { amount: Number(payAmount[row.creatorId] ?? (row.approvedCents / 100).toFixed(2)), note: payNote[row.creatorId] || "" })}>Mark Paid</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mlist">
+                {payouts.map((row) => (
+                  <article className="mrow" key={row.creatorId}>
+                    <div className="t">{row.name}</div>
+                    <div className="m">{row.payoutEmail ? `${row.payoutMethod} · ${row.payoutEmail}` : "Payout method not saved"} · Pending {money(row.pendingCents)} · Approved {money(row.approvedCents)} · Paid {money(row.paidCents)}</div>
+                    <div className="acts">
+                      <button type="button" className="mini solid" disabled={row.approvedCents <= 0} onClick={() => act("mark_paid", row.creatorId, { amount: row.approvedCents / 100, note: payNote[row.creatorId] || "" })}>Mark Paid</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {tab === "emails" ? (
+          <section>
+            <div className="view-head"><div><p className="eyebrow">Email Flow</p><h1>Email <em>Log</em></h1><p>Every lifecycle email is stored here, including preview sends before live credentials are connected.</p></div></div>
+            <div className="panel">
+              <table className="desk">
+                <thead><tr><th>Template</th><th>Recipient</th><th>Subject</th><th>Status</th><th>When</th></tr></thead>
+                <tbody>
+                  {emails.map((e) => (
+                    <tr key={e.id} onClick={() => setEmailView(e)}>
+                      <td>{e.template}</td><td>{e.recipient}</td><td>{e.subject}</td><td>{e.status} · {e.provider}</td><td>{new Date(e.created_at).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mlist">
+                {emails.map((e) => (
+                  <article className="mrow" key={e.id} onClick={() => setEmailView(e)}>
+                    <div className="t">{e.subject}</div>
+                    <div className="m">{e.template} · {e.recipient} · {e.status} · {e.provider} · {new Date(e.created_at).toLocaleString()}</div>
+                  </article>
+                ))}
+              </div>
+            </div>
+            {emailView ? (
+              <div className="panel" style={{ marginTop: 24, padding: 24 }}>
+                <h2>{emailView.subject}</h2>
+                <iframe title="Email preview" srcDoc={emailView.body_html} style={{ width: "100%", minHeight: 360, border: "1px solid rgba(1,51,8,.14)", background: "#fff" }} />
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+      </main>
+      <footer>Modest Vintage Player · Admin · Athlete &amp; Creator Program</footer>
+      {toast ? <div className="toast show">{toast}</div> : null}
+    </>
+  );
+}
+
+function money(cents: number): string {
+  return `$${(Number(cents || 0) / 100).toFixed(2)}`;
+}
+
+function SocialLinks({ creator }: { creator: Pick<Creator, "instagram" | "tiktok" | "youtube"> }) {
+  const links = socialLinks(creator);
+  if (links.length === 0) return null;
+  return (
+    <p className="social-links">
+      {links.map((link) => (
+        <a key={link.network} href={link.href} target="_blank" rel="noopener noreferrer" onClick={(event) => event.stopPropagation()}>
+          {link.label} {link.display}
+        </a>
+      ))}
+    </p>
+  );
+}

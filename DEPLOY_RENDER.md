@@ -1,0 +1,46 @@
+# Deploy MVP Creators Club on Render
+
+Host the app at `https://creators.modestvintageplayer.com`.
+
+## Service
+
+1. Create a Render Web Service from this repository, or apply `render.yaml`.
+2. Use Node, build with `npm ci && npm run build`, and start with `npm start`.
+3. Attach a persistent disk mounted at `/var/data`.
+4. Point the custom domain `creators.modestvintageplayer.com` at the Render service.
+5. Health check path: `/api/health`.
+
+The persistent disk keeps the local database and creator uploads across redeploys. If you also attach Render Postgres, set `DATABASE_URL` and the app will use Postgres while uploads still stay on the disk.
+
+## Environment variables
+
+| Name | Purpose |
+| --- | --- |
+| `ADMIN_ACCESS_KEY` | Fallback admin key for `/admin`. Required in production. The app never generates or returns a key. |
+| `ADMIN_EMAILS` | Comma-separated admin emails. Default `josh@themvp.co.nz,info@themvp.co.nz`. |
+| `PUBLIC_BASE_URL` | Public origin used in emailed links. Set to `https://creators.modestvintageplayer.com`. |
+| `DATA_DIR` | Persistent data root. Use `/var/data` on Render. Defaults to `./data` in local development. |
+| `SHOPIFY_STORE_DOMAIN` | Store domain, for example `modest-vintage-player.myshopify.com`. |
+| `SHOPIFY_ADMIN_ACCESS_TOKEN` | Admin API token with product, draft order, discount, and order read/write scopes. |
+| `SHOPIFY_WEBHOOK_SECRET` | Secret used to verify Shopify webhook HMAC signatures. Required in production. |
+| `RESEND_API_KEY` | Resend API key for creator and admin email. |
+| `EMAIL_FROM` | From address for outbound email. |
+
+Optional: `DATABASE_URL` for Render Postgres, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS` if you send mail over SMTP instead of Resend.
+
+## Shopify webhooks
+
+After the service is live, add HTTPS webhooks to:
+
+`https://creators.modestvintageplayer.com/api/shopify/webhooks`
+
+Topics:
+
+- `orders/create`
+- `orders/updated`
+- `orders/cancelled`
+- `refunds/create`
+
+Use the same secret stored in `SHOPIFY_WEBHOOK_SECRET`. Admin can also click **Sync Shopify Orders** if a webhook is missed.
+
+Gift orders still wait for MVP Admin approval before anything is created in Shopify.

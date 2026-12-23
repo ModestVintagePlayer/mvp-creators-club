@@ -1,0 +1,22 @@
+@font-face {
+  font-family: "Cormorant Garamond Local";
+  src: url("/assets/fonts/CormorantGaramond.ttf") format("truetype");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Cormorant Garamond Local";
+  src: url("/assets/fonts/CormorantGaramond-Italic.ttf") format("truetype");
+  font-weight: 300 700;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Jost Local";
+  src: url("/assets/fonts/Jost.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+html, body { margin: 0; padding: 0; }

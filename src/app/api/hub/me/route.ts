@@ -1,0 +1,40 @@
+import { currentCreator } from "@/lib/auth";
+import { creatorEarnings } from "@/lib/affiliate";
+import { emailTransportReady } from "@/lib/email";
+import { sql } from "@/lib/db";
+import { ensureCreatorDiscount, referralLink } from "@/lib/discounts";
+import { json, bad } from "@/lib/http";
+import { readInstagramEmbedUrl } from "@/lib/instagram-embed";
+import { loadCatalog } from "@/lib/shopify";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const sessionCreator = await currentCreator();
+  if (!sessionCreator) return bad("Please sign in to the Creator Hub.", 401);
+  const creator = await ensureCreatorDiscount(sessionCreator.id).catch(() => sessionCreator);
+
+  const [contracts, orders, uploads, catalog, instagramEmbedUrl, earnings] = await Promise.all([
+    sql("select id, kind, title, reference, status, signed_name, signed_at, created_at from contracts where creator_id = $1 order by created_at", [creator.id]),
+    sql("select id, stage, product_id, product_title, product_image, shopify_order_ref, status, tracking_number, tracking_url, mode, variant_title, created_at, shipped_at, delivered_at from gift_orders where creator_id = $1 order by created_at", [creator.id]),
+    sql("select id, stage, kind, title, filename, mime_type, byte_size, status, review_note, scaled_paid_ad, bonus_earned_at, created_at from content_uploads where creator_id = $1 order by created_at desc", [creator.id]),
+    loadCatalog(),
+    readInstagramEmbedUrl(),
+    creatorEarnings(creator.id),
+  ]);
+
+  return json({
+    creator: {
+      ...creator,
+      referral_link: creator.discount_code ? referralLink(creator.discount_code) : null,
+    },
+    contracts,
+    orders,
+    uploads,
+    catalog: catalog.products,
+    catalogSource: catalog.source,
+    emailSignIn: emailTransportReady(),
+    instagramEmbedUrl,
+    earnings,
+  });
+}

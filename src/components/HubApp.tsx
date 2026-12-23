@@ -1,0 +1,479 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import type { CatalogProduct } from "@/lib/catalog";
+import { GIFT_DECLINED, giftHubStatus } from "@/lib/gifts";
+import { choiceFromVariant, giftLabel, matchVariant, needsVariantChoice } from "@/lib/variants";
+import { HubLookbook } from "./HubLookbook";
+import { VariantFields } from "./VariantFields";
+
+type HubState = {
+  creator: {
+    id: string;
+    full_name: string;
+    email: string;
+    stage: string;
+    country: string;
+    address_line: string;
+    stage1_product_id: string | null;
+    stage1_product_title: string | null;
+    stage1_variant_id: string | null;
+    stage1_variant_title: string | null;
+    stage1_variant_options: string | null;
+    paid_duration_months: number | null;
+    paid_retainer_terms: string | null;
+    discount_code: string | null;
+    discount_status: string | null;
+    referral_link: string | null;
+    payout_method: string | null;
+    payout_email: string | null;
+  };
+  earnings: {
+    totalOrders: number;
+    pendingCents: number;
+    approvedCents: number;
+    paidCents: number;
+    orders: { orderName: string; date: string; status: string; commissionCents: number; currency: string }[];
+    payouts: { id: string; amount_cents: number; paid_at: string; reference_note: string | null }[];
+  };
+  contracts: { id: string; kind: string; title: string; reference: string; status: string; signed_at: string | null }[];
+  orders: { id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; status: string; tracking_number: string | null; mode: string; variant_title: string | null }[];
+  uploads: { id: string; kind: string; title: string; status: string; mime_type: string; created_at: string; scaled_paid_ad?: boolean }[];
+  catalog: CatalogProduct[];
+  instagramEmbedUrl: string | null;
+};
+
+export function HubApp() {
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  const [message, setMessage] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const [hub, setHub] = useState<HubState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState("");
+  const [signedName, setSignedName] = useState("");
+  const [address, setAddress] = useState("");
+  const [stage2Pick, setStage2Pick] = useState("");
+  const [stage1Selection, setStage1Selection] = useState<Record<string, string>>({});
+  const [stage2Selection, setStage2Selection] = useState<Record<string, string>>({});
+  const [payoutMethod, setPayoutMethod] = useState("paypal");
+  const [payoutEmail, setPayoutEmail] = useState("");
+  const [copied, setCopied] = useState("");
+  const [payoutNotice, setPayoutNotice] = useState("");
+
+  async function refresh() {
+    const response = await fetch("/api/hub/me");
+    if (!response.ok) {
+      setHub(null);
+      return;
+    }
+    const data = (await response.json()) as HubState;
+    setHub(data);
+    setAddress(data.creator.address_line);
+    setSignedName(data.creator.full_name);
+    setStage1Selection(parseOptions(data.creator.stage1_variant_options));
+    setPayoutMethod(data.creator.payout_method || "paypal");
+    setPayoutEmail(data.creator.payout_email || "");
+  }
+
+  async function copyValue(label: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(label);
+    } catch {
+      setNotice("Copy failed. Select the text and copy it yourself.");
+    }
+  }
+
+  async function savePayout(event: FormEvent) {
+    event.preventDefault();
+    const response = await fetch("/api/hub/payout-method", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ method: payoutMethod, email: payoutEmail }),
+    });
+    const data = await response.json();
+    setPayoutNotice(response.ok ? "Payout method saved." : data.error || "Could not save payout method.");
+    await refresh();
+  }
+
+  useEffect(() => {
+    refresh().finally(() => setLoading(false));
+  }, []);
+
+  async function sendLink(event: FormEvent) {
+    event.preventDefault();
+    if (!email.includes("@")) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    const response = await fetch("/api/hub/magic", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const data = await response.json();
+    setSent(true);
+    setMessage(data.message || data.error || "");
+  }
+
+  async function signOut() {
+    await fetch("/api/hub/logout", { method: "POST" });
+    setHub(null);
+    setSent(false);
+  }
+
+  async function signContract(contractId: string) {
+    const response = await fetch("/api/hub/sign", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ contractId, signedName }),
+    });
+    const data = await response.json();
+    setNotice(response.ok ? "Agreement signed." : data.error);
+    await refresh();
+  }
+
+  async function placeOrder(stage: "s1" | "s2") {
+    const product = stage === "s2"
+      ? hub?.catalog.find((item) => item.id === stage2Pick)
+      : hub?.catalog.find((item) => item.id === hub.creator.stage1_product_id);
+    const selection = stage === "s2" ? stage2Selection : stage1Selection;
+    const variant = product ? matchVariant(product, selection) : undefined;
+    if (product && needsVariantChoice(product) && (!variant || !variant.available)) {
+      setNotice("Please choose the hand, size, or weight for this gift.");
+      return;
+    }
+    const response = await fetch("/api/hub/order", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        stage,
+        address,
+        country: hub?.creator.country,
+        productId: stage === "s2" ? stage2Pick : undefined,
+        variantId: variant ? choiceFromVariant(variant).id : undefined,
+      }),
+    });
+    const data = await response.json();
+    setNotice(response.ok ? (data.message || "Submitted — awaiting MVP team approval before dispatch") : data.error);
+    await refresh();
+  }
+
+  async function upload(kind: "stills" | "video", file: File | null) {
+    if (!file) return;
+    const form = new FormData();
+    form.set("file", file);
+    form.set("kind", kind);
+    form.set("title", kind === "video" ? "Product video" : "Product-in-use stills");
+    const response = await fetch("/api/hub/upload", { method: "POST", body: form });
+    const data = await response.json();
+    setNotice(response.ok ? "Content uploaded for review." : data.error);
+    await refresh();
+  }
+
+  const stageLabel = hub?.creator.stage === "paid" ? "Stage 3 · Paid Ambassador Program" : hub?.creator.stage === "s2" ? "Stage 2 · Larger-Value Gift Unlock" : "Stage 1 · Starter Hero Gift";
+  const stage1Order = hub?.orders.find((o) => o.stage === "s1" && o.status !== GIFT_DECLINED);
+  const stage2Order = hub?.orders.find((o) => o.stage === "s2" && o.status !== GIFT_DECLINED);
+  const stage1Declined = hub?.orders.find((o) => o.stage === "s1" && o.status === GIFT_DECLINED);
+  const stage2Declined = hub?.orders.find((o) => o.stage === "s2" && o.status === GIFT_DECLINED);
+  const openContract = hub?.contracts.find((c) => c.status !== "signed");
+  const stage2Options = (hub?.catalog || []).filter((p) => p.stage2 && (hub?.creator.country === "US" || !p.usOnly));
+  const stage1Product = hub?.catalog.find((item) => item.id === hub.creator.stage1_product_id) || null;
+  const stage2Product = hub?.catalog.find((item) => item.id === stage2Pick) || null;
+
+  return (
+    <>
+      <header className="site-head">
+        <div className="wrap">
+          <a href="/" aria-label="Modest Vintage Player, back to the Athlete & Creator Program"><img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" /></a>
+          {!hub ? (
+            <div className="head-right"><a className="prog" href="/">Athlete &amp; Creator Program</a></div>
+          ) : (
+            <div className="head-right"><button type="button" className="quiet" onClick={signOut}>Sign out</button></div>
+          )}
+        </div>
+      </header>
+      <main>
+        {loading ? <p className="wrap" style={{ padding: "48px 0" }}>Loading…</p> : null}
+        {!loading && !hub ? (
+          <section className="login" aria-labelledby="loginTitle">
+            <div className="login-side">
+              <div className="login-card">
+                <p className="eyebrow">Approved Creators</p>
+                <h1 id="loginTitle">Ambassador<br /><em style={{ fontStyle: "italic", fontWeight: 400 }}>Hub</em></h1>
+                {!sent ? (
+                  <>
+                    <p className="helper">Enter your approved email address to receive a private sign-in link. MVP admin emails open Admin from this same form.</p>
+                    <form className={invalid ? "invalid" : ""} onSubmit={sendLink} noValidate>
+                      <label htmlFor="em">Email address</label>
+                      <input type="email" id="em" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+                      <p className="err">Please enter your approved email address.</p>
+                      <button type="submit" className="btn">Send Sign-In Link</button>
+                    </form>
+                  </>
+                ) : (
+                  <div className="sent" role="status">
+                    <span className="sent-mark" aria-hidden="true">✓</span>
+                    <p className="sent-title">Sign-in request received</p>
+                    <p className="sent-copy">{message}</p>
+                    <button type="button" className="sent-again" onClick={() => { setSent(false); setEmail(""); }}>Use a different email</button>
+                  </div>
+                )}
+                <p className="apply-note">Not on the team yet? <a href="/#apply">Apply here</a></p>
+                <p className="login-foot-note">Private access for MVP athletes &amp; creators</p>
+              </div>
+            </div>
+            <figure className="login-media">
+              <img src="/assets/mvp-life-golf-glove-pocket.jpg" alt="White MVP cabretta golf glove with the brass MVP crest, tucked into a trouser pocket on the course" />
+            </figure>
+          </section>
+        ) : null}
+
+        {hub ? (
+          <div>
+            <section className="hub-intro">
+              <div className="wrap">
+                <p className="eyebrow">MVP Ambassador Hub</p>
+                <h1>You made<br /><em>the team.</em></h1>
+                <p className="sub">{hub.creator.full_name}. Upload your latest shoots or check your personal code and payouts.</p>
+                <p className="club-note">MVP Creators Club: early access to new drops and limited small-batch releases, eligibility for Quarterly Creator Spotlights, and priority fast-track to Stage 2 and Stage 3. A one-off US$200 bonus applies only when a piece of content scales past US$1,000 in paid ad spend.</p>
+              </div>
+            </section>
+            {notice ? <p className="wrap" role="status">{notice}</p> : null}
+            <HubLookbook embedUrl={hub.instagramEmbedUrl} />
+            <section className="actions" aria-label="Ambassador actions">
+              <div className="wrap grid2">
+                <article className="act">
+                  <p className="num">01</p>
+                  <h2>Upload Content</h2>
+                  <p>Send clean stills or a video of at least 30 seconds from your phone or desktop. Stage 1 asks for 5 unique stills in use plus 1 unboxing or product-in-use video within 45 days.</p>
+                  <label className="btn">Upload stills<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => upload("stills", e.target.files?.[0] || null)} /></label>
+                  <label className="btn outline" style={{ marginTop: 12 }}>Upload video<input type="file" accept="video/mp4,video/quicktime,video/webm" hidden onChange={(e) => upload("video", e.target.files?.[0] || null)} /></label>
+                </article>
+                <article className="act">
+                  <p className="num">02</p>
+                  <h2>View Earnings &amp; Code</h2>
+                  <p>Your 10% follower code, branded referral link, 15% commission, and monthly payouts live in the Earnings &amp; Affiliate panel below.</p>
+                  <a className="btn outline" href="#earnings">View Earnings &amp; Code</a>
+                </article>
+              </div>
+            </section>
+
+            <section className="earnings" id="earnings" aria-labelledby="earningsTitle">
+              <div className="wrap">
+                <p className="eyebrow">Earnings &amp; Affiliate</p>
+                <h2 id="earningsTitle">Your code, link, and <em>payouts</em></h2>
+                <p className="earn-lead">Followers get 10% off. You earn 15% of the net product subtotal, excluding shipping and tax. Commissions stay pending for 30 days, then move to your approved balance for the monthly payout.</p>
+                <div className="earn-grid">
+                  <article className="mc">
+                    <h3>10% Code</h3>
+                    <p className="mc-title">{hub.creator.discount_code || "Preparing your code"}</p>
+                    {hub.creator.discount_code ? <button type="button" className="btn outline" onClick={() => copyValue("code", hub.creator.discount_code || "")}>{copied === "code" ? "Copied" : "Copy code"}</button> : null}
+                  </article>
+                  <article className="mc">
+                    <h3>Branded Link</h3>
+                    <p className="earn-link">{hub.creator.referral_link ? hub.creator.referral_link.split("/").map((part, index) => <span key={`${part}-${index}`}>{index > 0 ? "/" : ""}{part}<wbr /></span>) : "Your referral link appears with your code."}</p>
+                    {hub.creator.referral_link ? <button type="button" className="btn outline" onClick={() => copyValue("link", hub.creator.referral_link || "")}>{copied === "link" ? "Copied" : "Copy link"}</button> : null}
+                  </article>
+                </div>
+                <div className="earn-stats">
+                  <div><b>{hub.earnings?.totalOrders || 0}</b><span>Total Orders</span></div>
+                  <div><b>{money(hub.earnings?.pendingCents || 0)}</b><span>Pending Commission</span></div>
+                  <div><b>{money(hub.earnings?.approvedCents || 0)}</b><span>Approved Balance</span></div>
+                  <div><b>{money(hub.earnings?.paidCents || 0)}</b><span>Total Paid</span></div>
+                </div>
+                <div className="earn-orders">
+                  <h3>Recent attributed orders</h3>
+                  {(hub.earnings?.orders || []).length === 0 ? <p className="mc-meta plain">No attributed orders yet.</p> : null}
+                  <ul>
+                    {(hub.earnings?.orders || []).length > 0 ? (
+                      <li className="earn-head">
+                        <span>Order</span>
+                        <span>Date</span>
+                        <span>Status</span>
+                        <span>Commission</span>
+                      </li>
+                    ) : null}
+                    {(hub.earnings?.orders || []).map((order) => (
+                      <li key={`${order.orderName}-${order.date}`}>
+                        <span data-label="Order">{order.orderName}</span>
+                        <span data-label="Date">{new Date(order.date).toLocaleDateString()}</span>
+                        <span data-label="Status">{order.status}</span>
+                        <span data-label="Commission">{money(order.commissionCents)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <form className="earn-payout" onSubmit={savePayout}>
+                  <h3>Payout Method</h3>
+                  <label>Method
+                    <select value={payoutMethod} onChange={(e) => setPayoutMethod(e.target.value)}>
+                      <option value="paypal">PayPal</option>
+                      <option value="wise">Wise</option>
+                    </select>
+                  </label>
+                  <label>PayPal or Wise email
+                    <input type="email" value={payoutEmail} onChange={(e) => setPayoutEmail(e.target.value)} placeholder="you@example.com" />
+                  </label>
+                  <button type="submit" className="btn">Save Payout Method</button>
+                  {payoutNotice ? <p className="earn-note" role="status">{payoutNotice}</p> : null}
+                </form>
+                {(hub.earnings?.payouts || []).length > 0 ? (
+                  <div className="earn-orders">
+                    <h3>Payout history</h3>
+                    <ul>
+                      {hub.earnings.payouts.map((payout) => (
+                        <li key={payout.id}>
+                          <span>{new Date(payout.paid_at).toLocaleDateString()}</span>
+                          <span>{money(payout.amount_cents)}</span>
+                          <span>{payout.reference_note || "Paid"}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </section>
+
+            <section className="mine">
+              <div className="wrap">
+                <div className="mine-head">
+                  <p className="eyebrow">Your hub</p>
+                  <p className="stage-pill">{stageLabel}</p>
+                </div>
+                <div className="mine-grid">
+                  <article className="mc">
+                    <h3>My Gift Order</h3>
+                    <div className="mc-body">
+                      {stage1Order ? (
+                        <>
+                          <p className="mc-k">{stage1Order.shopify_order_ref ? `Order ${stage1Order.shopify_order_ref}` : "Gift request"}</p>
+                          <div className="gift-row">
+                            <span className="thumb">{stage1Order.product_image ? <img src={stage1Order.product_image} alt={stage1Order.product_title} /> : null}</span>
+                            <div>
+                              <p className="mc-title">{giftLabel(stage1Order.product_title, stage1Order.variant_title)}</p>
+                              <p className="mc-meta"><span className={`dot${stage1Order.status === "delivered" ? " done" : ""}`} />{giftHubStatus(stage1Order.status, stage1Order.tracking_number)}</p>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <p className="mc-title big">Confirm shipping and submit your $0 Stage 1 gift for MVP approval.</p>
+                          {stage1Declined ? <p className="mc-meta plain">The previous gift request was declined. You can submit again after checking sizing and shipping.</p> : null}
+                          {hub.creator.stage1_product_title ? <p className="mc-meta plain">{giftLabel(hub.creator.stage1_product_title, hub.creator.stage1_variant_title)}</p> : null}
+                          {stage1Product ? (
+                            <VariantFields product={stage1Product} selection={stage1Selection} onChange={setStage1Selection} idPrefix="hub-s1" />
+                          ) : null}
+                          <label className="mc-meta plain">Shipping address
+                            <input value={address} onChange={(e) => setAddress(e.target.value)} style={{ width: "100%", marginTop: 8, minHeight: 48, padding: "10px 12px", border: "1px solid rgba(1,51,8,.28)", background: "#FAF8F2" }} />
+                          </label>
+                          <button type="button" className="btn s2" onClick={() => placeOrder("s1")}>Submit Stage 1 Gift for Approval</button>
+                        </>
+                      )}
+                      {(hub.creator.stage === "s2" || hub.creator.stage === "paid") && !stage2Order ? (
+                        <div style={{ marginTop: 18 }}>
+                          <p className="mc-k gold">Stage 2 invitation</p>
+                          <p className="mc-title">Choose a Golf Bag or Punching Bag.</p>
+                          {stage2Declined ? <p className="mc-meta plain">The previous Stage 2 gift request was declined. You can submit again.</p> : null}
+                          <select value={stage2Pick} onChange={(e) => { setStage2Pick(e.target.value); setStage2Selection({}); }} style={{ width: "100%", minHeight: 48, marginTop: 8 }}>
+                            <option value="">Select a Stage 2 gift</option>
+                            {stage2Options.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                          </select>
+                          {stage2Product ? (
+                            <VariantFields product={stage2Product} selection={stage2Selection} onChange={setStage2Selection} idPrefix="hub-s2" />
+                          ) : null}
+                          <button type="button" className="btn s2" onClick={() => placeOrder("s2")}>Submit Stage 2 Gift for Approval</button>
+                        </div>
+                      ) : null}
+                      {stage2Order ? <p className="mc-meta plain" style={{ marginTop: 16 }}>Stage 2 · {giftLabel(stage2Order.product_title, stage2Order.variant_title)} · {giftHubStatus(stage2Order.status, stage2Order.tracking_number)}{stage2Order.shopify_order_ref ? ` · ${stage2Order.shopify_order_ref}` : ""}</p> : null}
+                    </div>
+                  </article>
+
+                  <article className="mc">
+                    <h3>My Uploaded Content</h3>
+                    <ul className="clist">
+                      {hub.uploads.length === 0 ? <li><p className="mc-meta plain">No content uploaded yet.</p></li> : null}
+                      {hub.uploads.map((item) => (
+                        <li key={item.id}>
+                          <div>
+                            <p className="mc-title">{item.title}</p>
+                            <p className="mc-meta plain"><a className="lnk" href={`/api/files/${item.id}`}>Preview</a></p>
+                          </div>
+                          <span className={`status${item.status === "approved" ? " ok" : ""}`}>{item.scaled_paid_ad ? "Scaled Paid Ad · US$200 Bonus Earned" : item.status === "approved" ? "Approved" : item.status === "changes" ? "Revisions Requested" : "Pending Review"}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+
+                  <article className="mc">
+                    <h3>My Signed Agreement</h3>
+                    {hub.contracts.map((contract) => (
+                      <div key={contract.id} style={{ marginBottom: 16 }}>
+                        <div className="agr">
+                          <span className="doc" aria-hidden="true">PDF</span>
+                          <div>
+                            <p className="mc-title">{contract.title}</p>
+                            <p className="mc-meta"><span className={`dot${contract.status === "signed" ? " done" : ""}`} />{contract.status === "signed" ? `Signed ${contract.signed_at ? new Date(contract.signed_at).toLocaleDateString() : ""}` : "Awaiting signature"}</p>
+                          </div>
+                        </div>
+                        <p className="mc-foot">
+                          <a className="lnk" href={`/api/agreements/${contract.id}`} target="_blank" rel="noreferrer">View</a>
+                          <a className="lnk faint" href={`/api/agreements/${contract.id}?download=1`}>Download</a>
+                        </p>
+                      </div>
+                    ))}
+                    {openContract ? (
+                      <div>
+                        <label className="mc-meta plain">Type your full name to e-sign
+                          <input value={signedName} onChange={(e) => setSignedName(e.target.value)} style={{ width: "100%", marginTop: 8, minHeight: 48, padding: "10px 12px", border: "1px solid rgba(1,51,8,.28)", background: "#FAF8F2" }} />
+                        </label>
+                        <button type="button" className="btn s2" onClick={() => signContract(openContract.id)}>Sign {openContract.title}</button>
+                      </div>
+                    ) : null}
+                    {hub.creator.stage === "paid" ? <p className="mc-meta plain">Paid program: {hub.creator.paid_duration_months || 3} months. {hub.creator.paid_retainer_terms}</p> : null}
+                  </article>
+                </div>
+              </div>
+            </section>
+
+            <section className="ladder">
+              <div className="wrap">
+                <p className="eyebrow center">Your progression</p>
+                <ol>
+                  <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Starter Hero Gift + 15% Commission</h3><p>Upload 5 unique stills in use + 1 unboxing or product-in-use video (min. 30s, clean files) within 45 days — no public post required.</p></li>
+                  <li className={hub.creator.stage === "s2" ? "current" : ""}><span className="lvl">Stage 2</span><h3>Larger-Value Gift Unlock</h3><p>Unlocks Golf Bags &amp; Heavy Punching Bags once Stage 1 is complete. Deliverables: 5 unique images + 1 tagged social post + 1 clean video (min. 30s) within 45 days.</p></li>
+                  <li className={hub.creator.stage === "paid" ? "current" : ""}><span className="lvl">Stage 3</span><h3>Paid Ambassador Program (3–6 months)</h3><p>Invite-only paid retainer for standout creators, at MVP&apos;s discretion.</p></li>
+                </ol>
+              </div>
+            </section>
+
+            <section className="strip">
+              <div className="wrap cols">
+                <div className="col"><h3>Your Content &amp; Terms</h3><p>Stage 1: 5 unique stills in use + 1 unboxing &amp; reaction or product-in-use video (min. 30s, clean files) within 45 days. Stage 2: 5 unique images + 1 tagged social post + 1 video min. 30s within 45 days.</p></div>
+                <div className="col"><h3>Brand &amp; Disclosure</h3><p>Real MVP photography and footage only. Please disclose your MVP partnership on sponsored posts. Content licence: indefinite for organic and website use; 12 months for paid advertising.</p></div>
+                <div className="col"><h3>Questions?</h3><p>Need sizing help, a shipping update, or shoot notes? Email us at <a href="mailto:info@themvp.co.nz">info@themvp.co.nz</a>.</p></div>
+              </div>
+            </section>
+          </div>
+        ) : null}
+      </main>
+      <footer>Modest Vintage Player &nbsp;·&nbsp; Athlete &amp; Creator Program</footer>
+    </>
+  );
+}
+
+function money(cents: number): string {
+  return `$${(Number(cents || 0) / 100).toFixed(2)}`;
+}
+
+function parseOptions(value: string | null): Record<string, string> {
+  if (!value) return {};
+  try {
+    const parsed = JSON.parse(value) as Record<string, string>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}

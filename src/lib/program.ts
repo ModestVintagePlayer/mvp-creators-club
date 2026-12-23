@@ -1,0 +1,246 @@
+import { agreementHtml, agreementTitle, type AgreementKind } from "./agreements";
+import type { CreatorRow } from "./auth";
+import { issueMagicLink } from "./auth";
+import { sql, sqlOne } from "./db";
+import { sendAndLog } from "./email";
+import { GIFT_APPROVING, GIFT_DECLINED, GIFT_HELD, GIFT_PENDING, GIFT_PLACED, giftCanFulfil } from "./gifts";
+import { newId } from "./ids";
+import {
+  applicationApprovedEmail,
+  applicationDeclinedEmail,
+  kitDispatchedEmail,
+  stage2InviteEmail,
+  stage3InviteEmail,
+} from "./mail-templates";
+import { sportLabelList } from "./catalog";
+import { createGiftDraftOrder, resolveProduct } from "./shopify";
+import { giftLabel } from "./variants";
+import { ensureCreatorDiscount, referralLink } from "./discounts";
+
+export async function nextReference(): Promise<string> {
+  const row = await sqlOne<{ count: string }>("select count(*)::text as count from contracts");
+  const n = 200 + Number(row?.count || 0);
+  return `MVP-AC-0${n}`;
+}
+
+export async function createContract(creator: CreatorRow, kind: AgreementKind, extra?: { productTitle?: string | null; months?: number | null; terms?: string | null }): Promise<string> {
+  const referenceBase = await nextReference();
+  const reference = kind === "stage1" ? referenceBase : kind === "stage2" ? `${referenceBase}-S2` : `${referenceBase}-PP`;
+  const id = newId("ct");
+  const html = agreementHtml({
+    kind,
+    reference,
+    creatorName: creator.full_name,
+    email: creator.email,
+    sports: sportLabelList(creator.sports || []),
+    productTitle:
+      extra?.productTitle ??
+      (kind === "stage2" ? creator.stage2_product_title : giftLabel(creator.stage1_product_title, creator.stage1_variant_title)),
+    durationMonths: extra?.months,
+    retainerTerms: extra?.terms,
+  });
+  await sql(
+    `insert into contracts (id, creator_id, kind, title, reference, status, body_html, retainer_terms, duration_months)
+     values ($1,$2,$3,$4,$5,'sent',$6,$7,$8)`,
+    [id, creator.id, kind, agreementTitle(kind), reference, html, extra?.terms ?? null, extra?.months ?? null],
+  );
+  return id;
+}
+
+export async function approveCreator(creatorId: string, origin: string): Promise<CreatorRow> {
+  const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
+  if (!creator) throw new Error("Application not found");
+  if (creator.stage !== "pending") throw new Error("Only pending applications can be approved");
+  await sql("update creators set stage = 's1', approved_at = now(), next_steps_open = true, updated_at = now() where id = $1", [creatorId]);
+  const withCode = await ensureCreatorDiscount(creatorId);
+  await createContract(withCode, "stage1");
+  const token = await issueMagicLink(withCode.id);
+  const hubUrl = `${origin}/hub/enter?token=${encodeURIComponent(token)}`;
+  const mail = applicationApprovedEmail(
+    withCode.full_name,
+    hubUrl,
+    sportLabelList(withCode.sports || []),
+    giftLabel(withCode.stage1_product_title || "", withCode.stage1_variant_title),
+    withCode.discount_code,
+    withCode.discount_code ? referralLink(withCode.discount_code) : null,
+  );
+  await sendAndLog({ template: "application_approved", to: withCode.email, creatorId: withCode.id, ...mail });
+  return withCode;
+}
+
+export async function markCollabsInvited(creatorId: string, invited: boolean, code: string): Promise<void> {
+  const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
+  if (!creator) throw new Error("Creator not found");
+  if (creator.stage === "pending" || creator.stage === "declined") {
+    throw new Error("Collabs invites are for approved creators.");
+  }
+  await sql(
+    `update creators
+     set collabs_invited_at = case when $2 then coalesce(collabs_invited_at, now()) else null end,
+         collabs_code = $3,
+         updated_at = now()
+     where id = $1`,
+    [creatorId, invited, code || null],
+  );
+}
+
+export async function declineCreator(creatorId: string, origin?: string): Promise<void> {
+  const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
+  if (!creator) throw new Error("Application not found");
+  if (creator.stage !== "pending") throw new Error("Only pending applications can be declined");
+  await sql("update creators set stage = 'declined', declined_at = now(), updated_at = now() where id = $1", [creatorId]);
+  const mail = applicationDeclinedEmail(creator.full_name, origin);
+  await sendAndLog({ template: "application_declined", to: creator.email, creatorId: creator.id, ...mail });
+}
+
+export async function inviteStage2(creatorId: string, origin: string): Promise<void> {
+  const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
+  if (!creator) throw new Error("Creator not found");
+  if (creator.stage !== "s1") throw new Error("Stage 2 invites are for Stage 1 creators");
+  await sql("update creators set stage = 's2', updated_at = now() where id = $1", [creatorId]);
+  const updated = (await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]))!;
+  await createContract(updated, "stage2");
+  const token = await issueMagicLink(updated.id);
+  const mail = stage2InviteEmail(updated.full_name, `${origin}/hub/enter?token=${encodeURIComponent(token)}`, sportLabelList(updated.sports || []));
+  await sendAndLog({ template: "stage2_invite", to: updated.email, creatorId: updated.id, ...mail });
+}
+
+export async function invitePaid(creatorId: string, origin: string, months: number, terms: string): Promise<void> {
+  const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
+  if (!creator) throw new Error("Creator not found");
+  if (creator.stage === "pending" || creator.stage === "declined" || creator.stage === "paid") {
+    throw new Error("This creator cannot be invited to the paid program");
+  }
+  const duration = months === 4 || months === 5 || months === 6 ? months : 3;
+  const retainer = terms.trim() || "Paid retainer at MVP's discretion, reviewed with the creator before signing.";
+  await sql(
+    "update creators set stage = 'paid', paid_duration_months = $2, paid_retainer_terms = $3, updated_at = now() where id = $1",
+    [creatorId, duration, retainer],
+  );
+  const updated = (await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]))!;
+  await createContract(updated, "paid", { months: duration, terms: retainer });
+  const token = await issueMagicLink(updated.id);
+  const mail = stage3InviteEmail(updated.full_name, `${origin}/hub/enter?token=${encodeURIComponent(token)}`, duration, retainer);
+  await sendAndLog({ template: "stage3_invite", to: updated.email, creatorId: updated.id, ...mail });
+}
+
+type GiftOrderRow = {
+  id: string;
+  creator_id: string;
+  stage: string;
+  product_id: string;
+  product_title: string;
+  shopify_variant_id: string | null;
+  shopify_draft_id: string | null;
+  shopify_order_ref: string | null;
+  status: string;
+  shipping_address: string | null;
+  variant_title: string | null;
+};
+
+export async function approveGiftOrder(orderId: string): Promise<void> {
+  const order = await sqlOne<GiftOrderRow>("select * from gift_orders where id = $1", [orderId]);
+  if (!order) throw new Error("Gift order not found");
+  if (order.status === GIFT_PLACED || order.status === "shipped" || order.status === "delivered") {
+    throw new Error("This gift order is already approved.");
+  }
+  if (order.status === GIFT_DECLINED) throw new Error("This gift order was declined.");
+  if (order.status !== GIFT_PENDING && order.status !== GIFT_HELD && order.status !== GIFT_APPROVING) {
+    throw new Error("This gift order is not awaiting approval.");
+  }
+
+  const claimed = await sqlOne<{ id: string }>(
+    `update gift_orders set status = $2
+     where id = $1 and status in ($3, $4) and shopify_draft_id is null and shopify_order_ref is null
+     returning id`,
+    [orderId, GIFT_APPROVING, GIFT_PENDING, GIFT_HELD],
+  );
+  if (!claimed) throw new Error("This gift order is already being approved. Place it on hold, then approve again if the previous attempt did not finish.");
+
+  const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [order.creator_id]);
+  if (!creator) {
+    await sql("update gift_orders set status = $2 where id = $1", [orderId, GIFT_PENDING]);
+    throw new Error("Creator not found");
+  }
+
+  try {
+    const product = await resolveProduct(order.product_id);
+    if (!product) throw new Error("That gift piece is no longer available.");
+    const shopify = await createGiftDraftOrder({
+      email: creator.email,
+      name: creator.full_name,
+      address: order.shipping_address || creator.address_line,
+      country: creator.country,
+      product,
+      variantId: order.shopify_variant_id,
+      note: `MVP Athlete & Creator Program ${order.stage === "s2" ? "Stage 2" : "Stage 1"} gift for ${creator.full_name}${order.variant_title ? ` · ${order.variant_title}` : ""}`,
+      adminApproved: true,
+    });
+    await sql(
+      `update gift_orders
+       set status = $2, shopify_draft_id = $3, shopify_order_ref = $4, mode = $5
+       where id = $1`,
+      [orderId, GIFT_PLACED, shopify.draftId, shopify.ref, shopify.mode],
+    );
+  } catch (error) {
+    await sql("update gift_orders set status = $2 where id = $1 and status = $3", [orderId, GIFT_PENDING, GIFT_APPROVING]);
+    throw error;
+  }
+}
+
+export async function holdGiftOrder(orderId: string): Promise<void> {
+  const updated = await sqlOne<{ id: string }>(
+    `update gift_orders set status = $2
+     where id = $1 and status in ($3, $4)
+     returning id`,
+    [orderId, GIFT_HELD, GIFT_PENDING, GIFT_APPROVING],
+  );
+  if (!updated) throw new Error("Only a pending gift order can be placed on hold.");
+}
+
+export async function declineGiftOrder(orderId: string): Promise<void> {
+  const updated = await sqlOne<{ id: string }>(
+    `update gift_orders set status = $2
+     where id = $1 and status in ($3, $4, $5)
+     returning id`,
+    [orderId, GIFT_DECLINED, GIFT_PENDING, GIFT_HELD, GIFT_APPROVING],
+  );
+  if (!updated) throw new Error("Only a pending or held gift order can be declined.");
+}
+
+export async function markGiftDelivered(orderId: string): Promise<void> {
+  const order = await sqlOne<{ id: string; status: string }>("select id, status from gift_orders where id = $1", [orderId]);
+  if (!order) throw new Error("Gift order not found");
+  if (!giftCanFulfil(order.status) && order.status !== "delivered") {
+    throw new Error("Approve this gift order before marking it delivered.");
+  }
+  await sql("update gift_orders set status = 'delivered', delivered_at = now() where id = $1", [orderId]);
+}
+
+export async function markDispatched(orderId: string, tracking: string, origin?: string): Promise<void> {
+  const order = await sqlOne<{ id: string; creator_id: string; product_title: string; variant_title: string | null; stage: string; status: string }>(
+    "select id, creator_id, product_title, variant_title, stage, status from gift_orders where id = $1",
+    [orderId],
+  );
+  if (!order) throw new Error("Gift order not found");
+  if (!giftCanFulfil(order.status)) {
+    throw new Error("Approve this gift order before marking it dispatched.");
+  }
+  await sql(
+    "update gift_orders set status = 'shipped', tracking_number = $2, shipped_at = now() where id = $1",
+    [orderId, tracking || null],
+  );
+  if (order.stage === "s1") {
+    const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [order.creator_id]);
+    if (creator) {
+      const mail = kitDispatchedEmail(
+        creator.full_name,
+        giftLabel(order.product_title, order.variant_title),
+        tracking ? `Tracking: ${tracking}` : "Tracking will follow from the warehouse.",
+        sportLabelList(creator.sports || []),
+        origin,
+      );
+      await sendAndLog({ template: "kit_dispatched", to: creator.email, creatorId: creator.id, ...mail });
+    }
+  }
+}
