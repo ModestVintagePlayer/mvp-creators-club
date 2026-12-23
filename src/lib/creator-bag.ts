@@ -2,8 +2,6 @@ import { blockedForRegion, type CatalogProduct, type Region } from "./catalog";
 import { giftLabel, resolveChosenVariant } from "./variants";
 
 export const STAGE1_BAG_LIMIT_USD = 250;
-export const STAGE1_BAG_MAX_ITEMS = 2;
-export const STAGE1_BAG_MAX_RACQUETS = 1;
 
 export type Stage1BagItem = {
   productId: string;
@@ -14,11 +12,13 @@ export type Stage1BagItem = {
   variantOptions: Record<string, string>;
   shopifyVariantId: string | null;
   rrpUsd: number;
+  quantity: number;
 };
 
 export type Stage1BagInput = {
   productId?: string;
   variantId?: string;
+  quantity?: number;
 };
 
 function haystack(product: Pick<CatalogProduct, "title" | "handle" | "sport">, productType = ""): string {
@@ -68,8 +68,6 @@ export function defaultStage1BagCategory(sports: string[] | null | undefined): S
 export function bagBlockLabel(reason: string | null): string | null {
   if (!reason) return null;
   if (reason === "Would exceed $250 USD RRP") return "Over $250 limit";
-  if (reason === "Maximum 1 racquet") return "Max 1 racquet";
-  if (reason === "Bag already has 2 items") return "Bag full";
   return reason;
 }
 
@@ -102,36 +100,55 @@ export function isStage1Eligible(product: CatalogProduct): boolean {
   return false;
 }
 
+export function bagItemQuantity(item: Pick<Stage1BagItem, "quantity">): number {
+  const quantity = Number(item.quantity);
+  return Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 1;
+}
+
+export function bagItemKey(item: Pick<Stage1BagItem, "productId" | "variantId">): string {
+  return `${item.productId}::${item.variantId || ""}`;
+}
+
+export function bagItemCount(items: Stage1BagItem[]): number {
+  return items.reduce((sum, item) => sum + bagItemQuantity(item), 0);
+}
+
 export function bagTotalUsd(items: Stage1BagItem[]): number {
-  return items.reduce((sum, item) => sum + item.rrpUsd, 0);
-}
-
-export function bagRacquetCount(items: Stage1BagItem[], catalog: CatalogProduct[]): number {
-  return items.filter((item) => {
-    const product = catalog.find((entry) => entry.id === item.productId);
-    return product ? isRacquetItem(product) : /(padel|pickleball)/.test(item.productTitle.toLowerCase());
-  }).length;
-}
-
-export function bagSummary(items: Stage1BagItem[]): string {
-  const total = bagTotalUsd(items);
-  return `${items.length} / ${STAGE1_BAG_MAX_ITEMS} items · $${formatUsd(total)} / $${STAGE1_BAG_LIMIT_USD} USD RRP`;
+  return items.reduce((sum, item) => sum + item.rrpUsd * bagItemQuantity(item), 0);
 }
 
 export function formatUsd(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
 
+export function bagSummary(items: Stage1BagItem[]): string {
+  const count = bagItemCount(items);
+  const total = bagTotalUsd(items);
+  const remaining = Math.max(0, STAGE1_BAG_LIMIT_USD - total);
+  const noun = count === 1 ? "item" : "items";
+  return `${count} ${noun} · $${formatUsd(total)} / $${STAGE1_BAG_LIMIT_USD} USD RRP ($${formatUsd(remaining)} remaining)`;
+}
+
 export function bagLabel(items: Stage1BagItem[]): string {
   if (items.length === 0) return "Stage 1 Creator Bag";
-  return items.map((item) => giftLabel(item.productTitle, item.variantTitle)).join(" + ");
+  return items
+    .map((item) => {
+      const label = giftLabel(item.productTitle, item.variantTitle);
+      const quantity = bagItemQuantity(item);
+      return quantity > 1 ? `${label} × ${quantity}` : label;
+    })
+    .join(" + ");
 }
 
 export function parseStage1Bag(raw: string | null | undefined): Stage1BagItem[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as Stage1BagItem[];
-    return Array.isArray(parsed) ? parsed.filter((item) => item && item.productId) : [];
+    return Array.isArray(parsed)
+      ? parsed
+          .filter((item) => item && item.productId)
+          .map((item) => ({ ...item, quantity: bagItemQuantity(item) }))
+      : [];
   } catch {
     return [];
   }
@@ -164,6 +181,7 @@ export function bagFromLegacy(input: {
       variantOptions: options,
       shopifyVariantId: input.shopifyVariantId ?? null,
       rrpUsd: typeof input.rrpUsd === "number" ? input.rrpUsd : 0,
+      quantity: 1,
     },
   ];
 }
@@ -176,9 +194,6 @@ export function resolveStage1BagItems(
   for (const input of inputs) {
     const productId = (input.productId || "").trim();
     if (!productId) return { items: [], error: "Please choose Stage 1 Creator Bag items from the current catalog." };
-    if (items.some((item) => item.productId === productId)) {
-      return { items: [], error: "Each Stage 1 Creator Bag item can only be selected once." };
-    }
     const product = catalog.find((entry) => entry.id === productId) || null;
     if (!product) return { items: [], error: "Please choose Stage 1 Creator Bag items from the current catalog." };
     if (!product.inStock) return { items: [], error: `${product.title} is currently out of stock.` };
@@ -191,7 +206,8 @@ export function resolveStage1BagItems(
     }
     const rrpUsd = productRrpUsd(product, chosen.variant.id);
     if (rrpUsd === null) return { items: [], error: `USD RRP is unavailable for ${product.title}.` };
-    items.push({
+    const quantity = bagItemQuantity({ quantity: input.quantity ?? 1 });
+    const next: Stage1BagItem = {
       productId: product.id,
       productTitle: product.title,
       productImage: product.image || null,
@@ -200,7 +216,11 @@ export function resolveStage1BagItems(
       variantOptions: chosen.variant.options || {},
       shopifyVariantId: chosen.variant.shopifyVariantId ?? product.shopifyVariantId ?? null,
       rrpUsd,
-    });
+      quantity,
+    };
+    const existing = items.find((item) => bagItemKey(item) === bagItemKey(next));
+    if (existing) existing.quantity += quantity;
+    else items.push(next);
   }
   return { items };
 }
@@ -210,10 +230,7 @@ export function validateStage1Bag(
   catalog: CatalogProduct[],
   country: Region,
 ): { ok: true; totalRrpUsd: number } | { ok: false; error: string } {
-  if (items.length < 1) return { ok: false, error: "Please add at least one Stage 1 Creator Bag item." };
-  if (items.length > STAGE1_BAG_MAX_ITEMS) {
-    return { ok: false, error: "The Stage 1 Creator Bag can include up to 2 items." };
-  }
+  if (bagItemCount(items) < 1) return { ok: false, error: "Please add at least one Stage 1 Creator Bag item." };
   for (const item of items) {
     const product = catalog.find((entry) => entry.id === item.productId);
     if (!product) return { ok: false, error: "Please choose Stage 1 Creator Bag items from the current catalog." };
@@ -223,10 +240,6 @@ export function validateStage1Bag(
     if (blockedForRegion(product, country)) {
       return { ok: false, error: `${product.title} is available for US shipping only.` };
     }
-  }
-  const racquets = bagRacquetCount(items, catalog);
-  if (racquets > STAGE1_BAG_MAX_RACQUETS) {
-    return { ok: false, error: "The Stage 1 Creator Bag can include a maximum of 1 racquet." };
   }
   const totalRrpUsd = bagTotalUsd(items);
   if (totalRrpUsd > STAGE1_BAG_LIMIT_USD) {
@@ -238,19 +251,18 @@ export function validateStage1Bag(
 export function stage1AddBlockReason(
   product: CatalogProduct,
   selected: Stage1BagItem[],
-  catalog: CatalogProduct[],
+  _catalog: CatalogProduct[],
   country: Region,
 ): string | null {
-  if (selected.some((item) => item.productId === product.id)) return null;
   if (!isStage1Eligible(product)) return "Not eligible for the Stage 1 Creator Bag";
   if (blockedForRegion(product, country)) return "Available for US shipping only";
   if (!product.inStock) return "Currently out of stock";
-  if (selected.length >= STAGE1_BAG_MAX_ITEMS) return "Bag already has 2 items";
-  if (isRacquetItem(product) && bagRacquetCount(selected, catalog) >= STAGE1_BAG_MAX_RACQUETS) {
-    return "Maximum 1 racquet";
-  }
   const rrp = productRrpUsd(product);
   if (rrp === null) return "USD RRP unavailable";
   if (bagTotalUsd(selected) + rrp > STAGE1_BAG_LIMIT_USD) return "Would exceed $250 USD RRP";
   return null;
+}
+
+export function bagQuantityForProduct(items: Stage1BagItem[], productId: string): number {
+  return items.filter((item) => item.productId === productId).reduce((sum, item) => sum + bagItemQuantity(item), 0);
 }

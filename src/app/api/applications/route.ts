@@ -50,6 +50,7 @@ export async function POST(request: Request) {
       ? rawItems.map((item) => ({
           productId: cleanText(item?.productId, 120),
           variantId: cleanText(item?.variantId, 180),
+          quantity: Number(item?.quantity) || 1,
         }))
       : productId
         ? [{ productId, variantId }]

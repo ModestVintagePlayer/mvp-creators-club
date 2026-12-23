@@ -42,7 +42,7 @@ export function TermsModal({ open, onClose }: { open: boolean; onClose: () => vo
           </p>
           <h3>45-Day Content Commitment</h3>
           <p>
-            The Stage 1 Creator Bag may include up to 2 items totalling US$250 RRP or under, with a maximum of 1 racquet.
+            The Stage 1 Creator Bag may include any mix of eligible items totalling US$250 RRP or under.
             Approved Stage 1 creators must upload 5 unique in-use stills and 1 unboxing, reaction, or product-in-use video
             of at least 30 seconds within 45 days of delivery, through the Creator Hub. Files must be clean, with no
             baked-in text or copyrighted music.
@@ -51,7 +51,7 @@ export function TermsModal({ open, onClose }: { open: boolean; onClose: () => vo
           <p>
             Gifted gear is strictly for personal athletic and content use. It may not be resold, auctioned, or transferred.
             Failing to deliver Stage 1 content in good faith results in permanent removal from the MVP Creators Club and
-            ineligibility for Stage 2 bags, paid retainers, or future drops.
+            ineligibility for Stage 2 bags, 3–6 month paid contracts for content creation, or future drops.
           </p>
           <h3>Content Licence &amp; Paid Ad Bonus</h3>
           <p>

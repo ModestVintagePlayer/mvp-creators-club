@@ -59,7 +59,7 @@ export function AdminApp() {
   const [emails, setEmails] = useState<Email[]>([]);
   const [toast, setToast] = useState("");
   const [emailView, setEmailView] = useState<Email | null>(null);
-  const [paidTerms, setPaidTerms] = useState("Monthly retainer for standout content, reviewed with the creator.");
+  const [paidTerms, setPaidTerms] = useState("3–6 month paid contracts for content creation, reviewed with the creator.");
   const [paidMonths, setPaidMonths] = useState(3);
   const [embedUrl, setEmbedUrl] = useState("");
   const [embedDraft, setEmbedDraft] = useState("");
@@ -486,7 +486,7 @@ export function AdminApp() {
 
         {tab === "gifts" ? (
           <section>
-            <div className="view-head"><div><p className="eyebrow">Gifts Received</p><h1>Gifted <em>pieces</em></h1><p>Creator gift requests wait here until MVP Admin approval. Shopify orders are created only after Approve &amp; Create Shopify Gift Order.</p></div></div>
+            <div className="view-head"><div><p className="eyebrow">Gifts Received</p><h1>Gifted <em>pieces</em></h1><p>Approved creators place $0 VIP Shopify orders from the Creator Hub. Any leftover pending requests can still be approved here.</p></div></div>
             <div className="panel">
               <table className="desk gift-tbl">
                 <thead><tr><th>Product</th><th>Creator</th><th>Stage</th><th>Order</th><th>Status</th><th>Actions</th></tr></thead>

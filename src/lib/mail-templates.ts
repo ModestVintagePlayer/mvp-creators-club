@@ -13,9 +13,9 @@ const SERIF = "'Cormorant Garamond',Georgia,'Times New Roman',serif";
 const SANS = "Jost,'Helvetica Neue',Arial,sans-serif";
 
 const STAGE1_TERMS =
-  "Stage 1: the Creator Bag may include up to 2 items totalling US$250 RRP or under, with a maximum of 1 racquet. Within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
+  "Stage 1: the Creator Bag may include any mix of eligible items totalling US$250 RRP or under. Within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
 const STAGE2_TERMS =
-  "Stage 2: within 45 days of delivery, upload 5 unique images, publish 1 tagged social post, and upload 1 clean video of at least 30 seconds.";
+  "Stage 2 Larger-Value Gift Unlock: Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags & Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program. Within 45 days of delivery, upload 5 unique images, publish 1 tagged social post, and upload 1 clean video of at least 30 seconds.";
 const FILE_TERMS = "Files must be clean, with no baked-in text or copyrighted music overlays.";
 const COMMERCIAL_TERMS =
   "Followers receive 10% off with your personal code. You earn 15% commission on every qualifying order placed with that code. Commissions are held for 30 days, then paid monthly from your Creator Hub.";
@@ -256,21 +256,21 @@ export function kitDispatchedEmail(
 }
 
 export function stage2InviteEmail(name: string, hubUrl: string, sports?: string | null) {
-  const sportLine = sports?.trim()
-    ? `Your Stage 2 unlock includes Golf Bags and Heavy Punching Bags, chosen for your work in ${sports.trim()}.`
-    : "Your Stage 2 unlock includes Golf Bags and Heavy Punching Bags.";
+  const unlockCopy =
+    "Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags & Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program.";
+  const sportLine = sports?.trim() ? ` Chosen for your work in ${sports.trim()}.` : "";
   return {
     subject: "Stage 2 unlock · MVP Creators Club",
     html: wrap(
       "Your Stage 2 gift is ready",
       `<p style="margin:0 0 14px;">Dear ${escapeHtml(name)},</p>
-       <p style="margin:0 0 14px;">You are invited to unlock Stage 2 of the MVP Creators Club. ${escapeHtml(sportLine)}</p>
+       <p style="margin:0 0 14px;">You are invited to Stage 2, the Larger-Value Gift Unlock. ${escapeHtml(unlockCopy)}${escapeHtml(sportLine)}</p>
        <p style="margin:0 0 14px;">Sign the Stage 2 addendum and choose your gift in the Creator Hub.</p>
        ${cta(hubUrl, "Open your Creator Hub")}
        ${termsBlock("stage2")}`,
       hubUrl,
     ),
-    text: `Dear ${name},\n\nYou are invited to unlock Stage 2 of the MVP Creators Club. ${sportLine}\nSign the Stage 2 addendum and choose your gift in the Creator Hub.\n${hubUrl}\n\n${termsText("stage2")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Dear ${name},\n\nYou are invited to Stage 2, the Larger-Value Gift Unlock. ${unlockCopy}${sportLine}\nSign the Stage 2 addendum and choose your gift in the Creator Hub.\n${hubUrl}\n\n${termsText("stage2")}\n\n${HALL_OF_FAME_URL}`,
   };
 }
 
@@ -356,19 +356,33 @@ export function giftOrderPendingEmail(input: {
   tiktok?: string | null;
   youtube?: string | null;
 }) {
+  return giftOrderPlacedEmail({ ...input, orderRef: "pending" });
+}
+
+export function giftOrderPlacedEmail(input: {
+  name: string;
+  email: string;
+  stage: string;
+  product: string;
+  orderRef: string;
+  reviewUrl: string;
+  instagram?: string | null;
+  tiktok?: string | null;
+  youtube?: string | null;
+}) {
   const socials = { instagram: input.instagram, tiktok: input.tiktok, youtube: input.youtube };
   return {
-    subject: `Gift order awaiting approval · ${input.name}`,
+    subject: `VIP gift order placed · ${input.name}`,
     html: wrap(
-      "Gift order awaiting approval",
-      `<p style="margin:0 0 14px;">${escapeHtml(input.name)} (${escapeHtml(input.email)}) submitted a ${escapeHtml(input.stage)} gift.</p>
+      "VIP gift order placed",
+      `<p style="margin:0 0 14px;">${escapeHtml(input.name)} (${escapeHtml(input.email)}) placed a ${escapeHtml(input.stage)} gift order.</p>
        <p style="margin:0 0 14px;">Social: ${socialLinksHtml(socials)}</p>
        <p style="margin:0 0 14px;">Piece: ${escapeHtml(input.product)}</p>
-       <p style="margin:0 0 14px;">No Shopify order has been created. Approve the gift in Admin before anything is written to Shopify or dispatched.</p>
+       <p style="margin:0 0 14px;">Shopify order: ${escapeHtml(input.orderRef)}. This is a $0 VIP Creators Club order ready for fulfilment.</p>
        ${cta(input.reviewUrl, "Open Admin")}`,
       input.reviewUrl,
     ),
-    text: `${input.name} (${input.email}) submitted a ${input.stage} gift.\n${socialLinksText(socials)}\nPiece: ${input.product}\nNo Shopify order has been created. Approve the gift in Admin before anything is written to Shopify or dispatched.\n${input.reviewUrl}`,
+    text: `${input.name} (${input.email}) placed a ${input.stage} gift order.\n${socialLinksText(socials)}\nPiece: ${input.product}\nShopify order: ${input.orderRef}. This is a $0 VIP Creators Club order ready for fulfilment.\n${input.reviewUrl}`,
   };
 }
 

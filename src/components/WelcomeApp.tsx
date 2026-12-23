@@ -63,6 +63,7 @@ export function WelcomeApp() {
       variantOptions: variant?.options || {},
       shopifyVariantId: variant?.shopifyVariantId ?? product.shopifyVariantId ?? null,
       rrpUsd: variant?.rrpUsd ?? product.rrpUsd ?? 0,
+      quantity: 1,
     };
   }
 
@@ -120,7 +121,7 @@ export function WelcomeApp() {
           notes: form.get("notes"),
           product_id: bagItems[0]?.productId || "",
           variant_id: bagItems[0]?.variantId || "",
-          items: bagItems.map((item) => ({ productId: item.productId, variantId: item.variantId || "" })),
+          items: bagItems.map((item) => ({ productId: item.productId, variantId: item.variantId || "", quantity: item.quantity || 1 })),
           termsAccepted: true,
         }),
       });
@@ -160,7 +161,7 @@ export function WelcomeApp() {
               <ul className="hero-perks">
                 <li><span className="perk-label">15% commission</span><span className="perk-copy">Earned on every qualifying order using your personal code, held for 30 days, then paid monthly from your Creator Hub.</span></li>
                 <li><span className="perk-label">10% off for your followers</span><span className="perk-copy">Your own shareable storewide code so your audience saves on handcrafted MVP gear.</span></li>
-                <li><span className="perk-label">Tailored gifted gear pack</span><span className="perk-copy">Pick your own Stage 1 kit from live in-stock gear for your sport, with Stage 2 Golf &amp; Punching Bags and paid retainers unlocked as you deliver.</span></li>
+                <li><span className="perk-label">Tailored gifted gear pack</span><span className="perk-copy">Pick your own Stage 1 kit from live in-stock gear for your sport, with Stage 2 Golf &amp; Punching Bags and 3–6 month paid contracts for content creation unlocked as you deliver.</span></li>
                 <li><span className="perk-label">US$200 paid ad bonus</span><span className="perk-copy">A flat cash bonus whenever your content graduates from testing and scales past US$1,000 in paid ad spend.</span></li>
               </ul>
             </div>
@@ -179,7 +180,7 @@ export function WelcomeApp() {
             </div>
             <ol>
               <li><div className="n">01</div><h3>Accept &amp; sign</h3><p>Complete a short application, then sign your creator agreement electronically once you are approved. It sets out your content, your commission and how we may use your content.</p></li>
-              <li><div className="n">02</div><h3>Build your Stage 1 Creator Bag</h3><p>Choose up to 2 Stage 1 items totalling US$250 RRP or under, with a maximum of 1 racquet. Mix Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle pieces. We set up your personal code, 10% off for your followers, and send your Stage 1 Creator Bag to you.</p></li>
+              <li><div className="n">02</div><h3>Build your Stage 1 Creator Bag</h3><p>Choose any mix of eligible Stage 1 items totalling US$250 RRP or under. Mix Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle pieces. We set up your personal code, 10% off for your followers, and send your Stage 1 Creator Bag to you.</p></li>
               <li><div className="n">03</div><h3>Shoot &amp; drop your content</h3><p>Upload 5 unique stills of the product in use plus 1 unboxing &amp; reaction video or 1 product-in-use video (min. 30 seconds) within 45 days of receiving your gear. Clean files without baked-in text or copyrighted music overlays — no public social post required.</p></li>
               <li><div className="n">04</div><h3>Unlock your Stage 2 gift</h3><p>Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags. Share your code and earn 15% commission, tracked and paid automatically.</p></li>
             </ol>
@@ -201,9 +202,9 @@ export function WelcomeApp() {
             </div>
             <div>
               <ol className="ladder">
-                <li><div className="lvl">Stage 1</div><div><h3>Starter Creator Bag + 15% Commission</h3><p>Up to 2 items totalling US$250 RRP or under, maximum 1 racquet. 5 unique stills in use + 1 unboxing &amp; reaction or product-in-use video (min. 30s, clean files) within 45 days of receiving your gear. No public post required — posting with your 10% follower code is optional to earn 15% commission.</p></div></li>
+                <li><div className="lvl">Stage 1</div><div><h3>Starter Creator Bag + 15% Commission</h3><p>Any mix of eligible items totalling US$250 RRP or under. 5 unique stills in use + 1 unboxing &amp; reaction or product-in-use video (min. 30s, clean files) within 45 days of receiving your gear. No public post required — posting with your 10% follower code is optional to earn 15% commission.</p></div></li>
                 <li><div className="lvl">Stage 2</div><div><h3>Larger-Value Gift Unlock</h3><p>Unlocked by MVP invite after Stage 1 completion. Opens Golf Bags and Punching Bags. Deliverables: 5 unique images + 1 tagged social post + 1 clean video (min. 30s) within 45 days of receiving your gear.</p></div></li>
-                <li><div className="lvl">Stage 3</div><div><h3>Paid Ambassador Program (3–6 months)</h3><p>Invite-only paid retainer tier for standout creators, at MVP&apos;s discretion.</p></div></li>
+                <li><div className="lvl">Stage 3</div><div><h3>Paid Ambassador Program (3–6 months)</h3><p>Invite-only 3–6 month paid contracts for content creation for standout creators, at MVP&apos;s discretion.</p></div></li>
               </ol>
             </div>
           </div>
@@ -218,7 +219,7 @@ export function WelcomeApp() {
             <ol>
               <li><span>01</span><h3>Early access</h3><p>See new drops and limited small-batch releases before the public.</p></li>
               <li><span>02</span><h3>Quarterly spotlights</h3><p>Eligibility for Quarterly Creator Spotlights on MVP&apos;s Instagram and Journal.</p></li>
-              <li><span>03</span><h3>Priority path</h3><p>Fast-track consideration for Stage 2 Golf Bags and Punching Bags, and Stage 3 paid retainers of 3–6 months.</p></li>
+              <li><span>03</span><h3>Priority path</h3><p>Fast-track consideration for Stage 2 Golf Bags and Punching Bags, and Stage 3 3–6 month paid contracts for content creation.</p></li>
             </ol>
           </div>
         </section>
@@ -228,10 +229,10 @@ export function WelcomeApp() {
             <div className="sec-head">
               <p className="eyebrow">Build your tailored pack</p>
               <h2>Choose your sport.<br />Build your Stage 1 Creator Bag.</h2>
-              <p>Your Stage 1 Creator Bag can include up to 2 eligible items totalling US$250 RRP or under, with a maximum of 1 racquet. Mix and match across Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle.</p>
+              <p>Your Stage 1 Creator Bag can include any mix of eligible items totalling US$250 RRP or under. Mix and match across Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle, including more than one of the same piece.</p>
             </div>
             <div className="stages">
-              <div><b>Stage 1</b><p><strong>Add up to 2 Stage 1 items</strong> totalling US$250 RRP or under, with a maximum of 1 racquet. The bag ships once your application is approved and your agreement is signed.</p></div>
+              <div><b>Stage 1</b><p><strong>Add any mix of eligible Stage 1 items</strong> totalling US$250 RRP or under. The bag ships once your application is approved, your agreement is signed, and you place the order in the Creator Hub.</p></div>
               <div><b>Stage 2</b><p><strong>Unlock the rest of your pack</strong>, including Golf Bags and Heavy Punching Bags, once your Stage 1 content and agreement are complete.</p></div>
             </div>
             <div className="selrow">
@@ -282,14 +283,20 @@ export function WelcomeApp() {
                         if (bagItems.some((item) => item.productId === product.id)) {
                           const nextItem = bagItemFromProduct(product, next);
                           if (nextItem) {
-                            setBagItems((current) => current.map((item) => (item.productId === product.id ? nextItem : item)));
+                            setBagItems((current) => current.map((item) => (item.productId === product.id ? { ...nextItem, quantity: item.quantity || 1 } : item)));
                           }
                         }
                       }}
                       onSelect={() => {
                         const nextItem = bagItemFromProduct(product, selections[product.id] || {});
                         if (!nextItem) return;
-                        setBagItems((current) => (current.some((item) => item.productId === product.id) ? current : [...current, nextItem]));
+                        setBagItems((current) => {
+                          const existing = current.find((item) => item.productId === product.id && item.variantId === nextItem.variantId);
+                          if (existing) {
+                            return current.map((item) => (item === existing ? { ...item, quantity: (item.quantity || 1) + 1 } : item));
+                          }
+                          return [...current, nextItem];
+                        });
                       }}
                       onClear={() => {
                         setBagItems((current) => current.filter((item) => item.productId !== product.id));
@@ -304,10 +311,10 @@ export function WelcomeApp() {
               ))}
             </div>
             <div className="pack-foot">
-              <div className="sel">{bagItems.length > 0 ? <>Stage 1 Creator Bag: <strong>{bagLabel(bagItems)}</strong> &nbsp;·&nbsp; attached to your application</> : <>Add up to 2 Stage 1 items with <strong>Add to Pack</strong></>}</div>
+              <div className="sel">{bagItems.length > 0 ? <>Stage 1 Creator Bag: <strong>{bagLabel(bagItems)}</strong> &nbsp;·&nbsp; attached to your application</> : <>Add eligible Stage 1 items with <strong>Add to Pack</strong></>}</div>
               <a className="btn" href="#apply">Continue to application</a>
             </div>
-            <p className="pack-note">Stage 1 Creator Bag: up to 2 eligible items, US$250 RRP or under, maximum 1 racquet. Golf gloves 2-packs count as 1 item. Big gift bundles stay out of Stage 1.</p>
+            <p className="pack-note">Stage 1 Creator Bag: any mix of eligible items totalling US$250 RRP or under. Golf gloves 2-packs count as 1 item. Big gift bundles stay out of Stage 1.</p>
           </div>
         </section>
 
@@ -320,7 +327,7 @@ export function WelcomeApp() {
               <p className="eyebrow">What we ask</p>
               <h2>Clear from<br />the start.</h2>
               <dl>
-                <div><dt>Your pack is earned in stages</dt><dd>Your Stage 1 Creator Bag comes first: up to 2 items, US$250 RRP or under, maximum 1 racquet. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags.</dd></div>
+                <div><dt>Your pack is earned in stages</dt><dd>Your Stage 1 Creator Bag comes first: any mix of eligible items totalling US$250 RRP or under. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags.</dd></div>
                 <div><dt>A clear content window</dt><dd>Stage 1: 5 unique stills of the product in use + 1 unboxing &amp; reaction or product-in-use video (min. 30 seconds), clean files without baked-in text or copyrighted music overlays, within 45 days of receiving your gear. No public social post required (posting with your 10% follower code is optional to earn 15% commission). Stage 2: 5 unique images + 1 tagged social post + 1 clean video (min. 30 seconds) within 45 days.</dd></div>
                 <div><dt>Uploading takes minutes</dt><dd>Drop your clean stills and video files into your Creator Hub, from your phone or desktop.</dd></div>
                 <div><dt>How we use your content</dt><dd>Indefinite for organic and website use; 12 months for paid advertising. Please mark gifted posts as #ad or #gifted. A one-off US$200 bonus applies only when a piece of content scales past US$1,000 in paid ad spend.</dd></div>
@@ -336,7 +343,7 @@ export function WelcomeApp() {
               <h2>Questions, answered.</h2>
             </div>
             <details open><summary>Is the program invite-only?</summary><p>Yes. Places are by invitation, and there is nothing to pay to join. If you think you would be a good fit, you can still introduce yourself through our application. Stage 1 is currently open to creators in the United States, Australia, and Canada.</p></details>
-            <details><summary>How does my pack unlock?</summary><p>You begin with a Stage 1 Creator Bag of up to 2 items totalling US$250 RRP or under, with a maximum of 1 racquet. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags, chosen from live, in-stock MVP pieces. Creators with a strong aesthetic and/or who go over and above may be invited by MVP into our Paid Ambassador Program (3–6 months).</p></details>
+            <details><summary>How does my pack unlock?</summary><p>You begin with a Stage 1 Creator Bag of any mix of eligible items totalling US$250 RRP or under. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags, chosen from live, in-stock MVP pieces. Creators with a strong aesthetic and/or who go over and above may be invited by MVP into our Paid Ambassador Program (3–6 months).</p></details>
             <details><summary>How do I upload my content?</summary><p>Through your Creator Hub. You can send clean high-res stills and video files straight from your phone after you are approved.</p></details>
             <details><summary>What content do I need to create?</summary><p>Stage 1: 5 unique stills of the product in use + 1 unboxing &amp; reaction video or 1 product-in-use video (min. 30 seconds), uploaded within 45 days of receiving your gear — clean files without baked-in text or copyrighted music overlays, and no public social post required (posting with your 10% follower code is optional to earn 15% commission). Stage 2: 5 unique images + 1 tagged social post + 1 clean video (min. 30 seconds) within 45 days of receiving your gear.</p></details>
             <details><summary>How and when do I get paid?</summary><p>Your code, sales and 15% commission are tracked in the Creator Hub. Commissions stay pending for 30 days, then become eligible for the monthly payout to your saved PayPal or Wise email. Separately, a one-off US$200 cash bonus is paid when a piece of your content scales past US$1,000 in MVP paid ad spend. That bonus does not apply to organic social or website use, or to initial ad testing.</p></details>
@@ -460,10 +467,6 @@ function ProductCard({
   const [hint, setHint] = useState("");
 
   function add() {
-    if (selected) {
-      onClear();
-      return;
-    }
     if (blockedReason) {
       setHint(blockedReason);
       return;
@@ -514,9 +517,10 @@ function ProductCard({
         </>
       ) : (
         <>
-          <button type="button" className="add" aria-pressed={selected} disabled={Boolean(blockedReason && !selected)} onClick={add}>
-            {selected ? "In Creator Bag ✓" : blockedReason || "Add to Pack"}
+          <button type="button" className="add" aria-pressed={selected} disabled={Boolean(blockedReason)} onClick={add}>
+            {selected ? (blockedReason || "Add another") : blockedReason || "Add to Pack"}
           </button>
+          {selected ? <button type="button" className="add" onClick={onClear}>Remove from Bag</button> : null}
           {hint ? <span className="variant-hint">{hint}</span> : null}
         </>
       )}

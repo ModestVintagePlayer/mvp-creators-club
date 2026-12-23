@@ -33,7 +33,7 @@ export function agreementHtml(input: {
   const stage1 = `
     <p>This Stage 1 Creator Agreement is between Modest Vintage Player ("MVP") and ${name} (${email}).</p>
     <p>Sport(s): ${sports}. Stage 1 Creator Bag: ${product}.</p>
-    <p>The Stage 1 Creator Bag may include up to 2 eligible items totalling US$250 RRP or under, with a maximum of 1 racquet. Mix-and-match is allowed across Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle.</p>
+    <p>The Stage 1 Creator Bag may include any mix of eligible items totalling US$250 RRP or under. Mix-and-match is allowed across Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle, including more than one of the same piece.</p>
     <h2>Stage 1 deliverables</h2>
     <p>Within 45 days of receiving the gifted gear, the creator will upload 5 unique stills of the product in use, plus either 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds. Files must be clean, with no baked-in text or copyrighted music overlays. A public social post is not required. Sharing the 10% follower code is optional and earns 15% commission on resulting orders.</p>
     <h2>Commercial terms</h2>
@@ -43,7 +43,7 @@ export function agreementHtml(input: {
     <h2>Paid ad feature bonus</h2>
     <p>You receive a one-off US$200 cash bonus when a piece of your content graduates from ad testing into a scaled MVP paid ad campaign. The bonus applies only once that piece of content scales past US$1,000 in paid ad spend. It does not apply to organic social or website use, or to initial ad testing.</p>
     <h2>MVP Creators Club</h2>
-    <p>Approved creators receive early access to new drops and limited small-batch releases before the public, eligibility for Quarterly Creator Spotlights on MVP's Instagram and Journal, and priority fast-track consideration for Stage 2 (Golf Bags and Punching Bags) and Stage 3 Paid Retainers (3–6 months).</p>
+    <p>Approved creators receive early access to new drops and limited small-batch releases before the public, eligibility for Quarterly Creator Spotlights on MVP's Instagram and Journal, and priority fast-track consideration for Stage 2 (Golf Bags and Punching Bags) and Stage 3 3–6 month paid contracts for content creation.</p>
     <h2>Progression</h2>
     <p>Stage 2, including Golf Bags and Heavy Punching Bags, unlocks only by MVP invite after Stage 1 is complete. Stage 3, the Paid Ambassador Program (3–6 months), is invite-only and at MVP's discretion.</p>
   `;
@@ -61,8 +61,8 @@ export function agreementHtml(input: {
   const paid = `
     <p>This Paid Ambassador Program Agreement is between Modest Vintage Player ("MVP") and ${name} (${email}).</p>
     <p>Duration: ${escapeHtml(String(input.durationMonths || 3))} months.</p>
-    <p>Retainer terms: ${escapeHtml(input.retainerTerms || "As agreed in writing with MVP.")}</p>
-    <p>The paid program is invite-only and offered at MVP's discretion to standout creators. Commission, follower discount, and content licence terms from the Stage 1 agreement continue unless these retainer terms say otherwise. There is no exclusivity and there are no product protection clauses unless expressly written into the retainer terms.</p>
+    <p>Contract terms: ${escapeHtml(input.retainerTerms || "As agreed in writing with MVP.")}</p>
+    <p>The paid program is invite-only 3–6 month paid contracts for content creation, offered at MVP's discretion to standout creators. Commission, follower discount, and content licence terms from the Stage 1 agreement continue unless these contract terms say otherwise. There is no exclusivity and there are no product protection clauses unless expressly written into the contract terms.</p>
     <p>The one-off US$200 paid ad feature bonus continues to apply only when a piece of content scales past US$1,000 in paid ad spend, not for organic use or initial ad testing. MVP Creators Club perks continue.</p>
   `;
 

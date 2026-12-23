@@ -3,10 +3,10 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { CatalogProduct } from "@/lib/catalog";
 import { GIFT_DECLINED, giftHubStatus } from "@/lib/gifts";
-import { bagFromLegacy, bagLabel, parseStage1Bag, type Stage1BagItem } from "@/lib/creator-bag";
+import { bagItemCount, bagItemKey, bagItemQuantity, bagTotalUsd, formatUsd, parseStage1Bag, STAGE1_BAG_LIMIT_USD, type Stage1BagItem } from "@/lib/creator-bag";
 import { giftLabel, matchVariant, needsVariantChoice } from "@/lib/variants";
 import { HubLookbook } from "./HubLookbook";
-import { Stage1BagPicker } from "./Stage1BagPicker";
+import { Stage1BagPicker, Stage1OrderSummary } from "./Stage1BagPicker";
 import { VariantFields } from "./VariantFields";
 
 type HubState = {
@@ -18,6 +18,9 @@ type HubState = {
     country: string;
     sports: string[];
     address_line: string;
+    city: string | null;
+    region: string | null;
+    postcode: string | null;
     stage1_product_id: string | null;
     stage1_product_title: string | null;
     stage1_variant_id: string | null;
@@ -41,7 +44,7 @@ type HubState = {
     payouts: { id: string; amount_cents: number; paid_at: string; reference_note: string | null }[];
   };
   contracts: { id: string; kind: string; title: string; reference: string; status: string; signed_at: string | null }[];
-  orders: { id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; status: string; tracking_number: string | null; mode: string; variant_title: string | null }[];
+  orders: { id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; status: string; tracking_number: string | null; mode: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null }[];
   uploads: { id: string; kind: string; title: string; status: string; mime_type: string; created_at: string; scaled_paid_ad?: boolean }[];
   catalog: CatalogProduct[];
   instagramEmbedUrl: string | null;
@@ -56,7 +59,18 @@ export function HubApp() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [signedName, setSignedName] = useState("");
-  const [address, setAddress] = useState("");
+  const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
+  const [placing, setPlacing] = useState(false);
+  const [shipping, setShipping] = useState({
+    firstName: "",
+    lastName: "",
+    address1: "",
+    address2: "",
+    city: "",
+    province: "",
+    zip: "",
+    phone: "",
+  });
   const [stage2Pick, setStage2Pick] = useState("");
   const [stage1Bag, setStage1Bag] = useState<Stage1BagItem[]>([]);
   const [stage1Selections, setStage1Selections] = useState<Record<string, Record<string, string>>>({});
@@ -74,20 +88,20 @@ export function HubApp() {
     }
     const data = (await response.json()) as HubState;
     setHub(data);
-    setAddress(data.creator.address_line);
     setSignedName(data.creator.full_name);
+    const nameParts = data.creator.full_name.trim().split(/\s+/);
+    setShipping((current) => ({
+      firstName: current.firstName || nameParts[0] || "",
+      lastName: current.lastName || nameParts.slice(1).join(" ") || "",
+      address1: current.address1 || data.creator.address_line,
+      address2: current.address2,
+      city: current.city || data.creator.city || "",
+      province: current.province || data.creator.region || "",
+      zip: current.zip || data.creator.postcode || "",
+      phone: current.phone,
+    }));
     const storedBag = parseStage1Bag(data.creator.stage1_bag_json);
-    const legacyBag =
-      storedBag.length > 0
-        ? storedBag
-        : bagFromLegacy({
-            productId: data.creator.stage1_product_id,
-            productTitle: data.creator.stage1_product_title,
-            variantId: data.creator.stage1_variant_id,
-            variantTitle: data.creator.stage1_variant_title,
-            variantOptions: data.creator.stage1_variant_options,
-          });
-    const nextBag = legacyBag.flatMap((item) => {
+    const nextBag = storedBag.flatMap((item) => {
       const product = data.catalog.find((entry) => entry.id === item.productId);
       if (!product) return [];
       const variant =
@@ -103,6 +117,7 @@ export function HubApp() {
         variantOptions: variant?.options || item.variantOptions,
         shopifyVariantId: variant?.shopifyVariantId ?? product.shopifyVariantId ?? item.shopifyVariantId,
         rrpUsd: variant?.rrpUsd ?? product.rrpUsd ?? item.rrpUsd,
+        quantity: bagItemQuantity(item),
       }];
     });
     setStage1Bag(nextBag);
@@ -170,10 +185,22 @@ export function HubApp() {
     await refresh();
   }
 
+  function shippingReady() {
+    return Boolean(shipping.firstName && shipping.lastName && shipping.address1 && shipping.city && shipping.province && shipping.zip && shipping.phone);
+  }
+
   async function placeOrder(stage: "s1" | "s2") {
+    if (!shippingReady()) {
+      setNotice("Please complete the shipping details before placing the order.");
+      return;
+    }
     if (stage === "s1") {
       if (stage1Bag.length === 0) {
         setNotice("Please add at least one Stage 1 Creator Bag item.");
+        return;
+      }
+      if (bagTotalUsd(stage1Bag) > STAGE1_BAG_LIMIT_USD) {
+        setNotice("The Stage 1 Creator Bag must total US$250 RRP or under.");
         return;
       }
       if (stage1Bag.some((item) => {
@@ -183,18 +210,21 @@ export function HubApp() {
         setNotice("Please choose the hand, size, or weight for each Stage 1 Creator Bag item.");
         return;
       }
+      setPlacing(true);
       const response = await fetch("/api/hub/order", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           stage,
-          address,
+          ...shipping,
           country: hub?.creator.country,
-          items: stage1Bag.map((item) => ({ productId: item.productId, variantId: item.variantId || "" })),
+          items: stage1Bag.map((item) => ({ productId: item.productId, variantId: item.variantId || "", quantity: bagItemQuantity(item) })),
         }),
       });
       const data = await response.json();
-      setNotice(response.ok ? (data.message || "Submitted — awaiting MVP team approval before dispatch") : data.error);
+      setPlacing(false);
+      setNotice(response.ok ? (data.message || "Order confirmed.") : data.error);
+      if (response.ok) setCheckoutStep(1);
       await refresh();
       return;
     }
@@ -204,19 +234,21 @@ export function HubApp() {
       setNotice("Please choose the hand, size, or weight for this gift.");
       return;
     }
+    setPlacing(true);
     const response = await fetch("/api/hub/order", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         stage,
-        address,
+        ...shipping,
         country: hub?.creator.country,
         productId: stage2Pick,
         variantId: variant?.id,
       }),
     });
     const data = await response.json();
-    setNotice(response.ok ? (data.message || "Submitted — awaiting MVP team approval before dispatch") : data.error);
+    setPlacing(false);
+    setNotice(response.ok ? (data.message || "Order confirmed.") : data.error);
     await refresh();
   }
 
@@ -302,7 +334,7 @@ export function HubApp() {
             {notice ? <p className="wrap" role="status">{notice}</p> : null}
             <HubLookbook embedUrl={hub.instagramEmbedUrl} />
             <section className="actions" aria-label="Creator Hub actions">
-              <div className="wrap grid2">
+              <div className="wrap grid3">
                 <article className="act">
                   <p className="num">01</p>
                   <h2>Upload Content</h2>
@@ -315,6 +347,12 @@ export function HubApp() {
                   <h2>View Earnings &amp; Code</h2>
                   <p>Your 10% follower code, branded referral link, 15% commission, and monthly payouts live in the Earnings &amp; Affiliate panel below.</p>
                   <a className="btn outline" href="#earnings">View Earnings &amp; Code</a>
+                </article>
+                <article className="act">
+                  <p className="num">03</p>
+                  <h2>Ad Scale Cash Bonuses</h2>
+                  <p>When MVP scales a piece of your submitted content in paid ads past US$1,000 in ad spend, you unlock a US$200 cash bonus. The bonus applies only after that spend threshold, not for organic use or initial ad testing.</p>
+                  <p className="hint">{hub.uploads.filter((item) => item.scaled_paid_ad).length > 0 ? `${hub.uploads.filter((item) => item.scaled_paid_ad).length} bonus${hub.uploads.filter((item) => item.scaled_paid_ad).length === 1 ? "" : "es"} earned` : "No scaled ads yet"}</p>
                 </article>
               </div>
             </section>
@@ -405,46 +443,89 @@ export function HubApp() {
                     <h3>My Gift Order</h3>
                     <div className="mc-body">
                       {stage1Order ? (
-                        <>
-                          <p className="mc-k">{stage1Order.shopify_order_ref ? `Order ${stage1Order.shopify_order_ref}` : "Gift request"}</p>
-                          <div className="gift-row">
-                            <span className="thumb">{stage1Order.product_image ? <img src={stage1Order.product_image} alt={stage1Order.product_title} /> : null}</span>
-                            <div>
-                              <p className="mc-title">{giftLabel(stage1Order.product_title, stage1Order.variant_title)}</p>
-                              <p className="mc-meta"><span className={`dot${stage1Order.status === "delivered" ? " done" : ""}`} />{giftHubStatus(stage1Order.status, stage1Order.tracking_number)}</p>
-                            </div>
-                          </div>
-                        </>
+                        <div className="order-confirmed">
+                          <p className="mc-k">{stage1Order.shopify_order_ref ? `Order ${stage1Order.shopify_order_ref}` : "Order confirmed"}</p>
+                          <p className="mc-title big">Your Stage 1 Creator Pack is confirmed.</p>
+                          <p className="mc-meta"><span className={`dot${stage1Order.status === "delivered" ? " done" : ""}`} />{giftHubStatus(stage1Order.status, stage1Order.tracking_number)}</p>
+                          <ul className="order-lines">
+                            {(parseStage1Bag(stage1Order.bag_json).length > 0 ? parseStage1Bag(stage1Order.bag_json) : [{ productId: stage1Order.id, productTitle: stage1Order.product_title, productImage: stage1Order.product_image, variantId: null, variantTitle: stage1Order.variant_title, variantOptions: {}, shopifyVariantId: null, rrpUsd: 0, quantity: 1 }]).map((item) => (
+                              <li key={bagItemKey(item)} className="order-line">
+                                <span className="bag-chip-thumb">{item.productImage ? <img src={item.productImage} alt="" /> : null}</span>
+                                <span className="bag-chip-copy">
+                                  <span className="bag-chip-title">{giftLabel(item.productTitle, item.variantTitle)}{bagItemQuantity(item) > 1 ? ` × ${bagItemQuantity(item)}` : ""}</span>
+                                  {item.rrpUsd ? <span className="bag-chip-price">${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP</span> : null}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                          {stage1Order.shipping_address ? <p className="mc-meta plain order-ship">{stage1Order.shipping_address}</p> : null}
+                          <p className="order-total"><span>Order Total</span><strong>$0.00</strong></p>
+                        </div>
                       ) : (
                         <>
-                          <p className="mc-title big">Build your Stage 1 Creator Bag, confirm shipping, and submit it for MVP approval.</p>
-                          <p className="mc-meta plain">Up to 2 items, US$250 RRP or under, maximum 1 racquet. Mix Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle.</p>
-                          {stage1Declined ? <p className="mc-meta plain">The previous gift request was declined. You can submit again after checking sizing and shipping.</p> : null}
-                          <Stage1BagPicker
-                            products={hub.catalog}
-                            items={stage1Bag}
-                            selections={stage1Selections}
-                            country={(hub.creator.country === "CA" || hub.creator.country === "AU" ? hub.creator.country : "US")}
-                            sports={hub.creator.sports}
-                            idPrefix="hub-s1"
-                            onChange={(next, nextSelections) => {
-                              setStage1Bag(next);
-                              setStage1Selections(nextSelections);
-                            }}
-                          />
-                          <div className="bag-submit">
-                            <label className="mc-meta plain">Shipping address
-                              <input value={address} onChange={(e) => setAddress(e.target.value)} />
-                            </label>
-                            <button type="button" className="btn s2" onClick={() => placeOrder("s1")}>Submit Creator Bag for MVP Approval</button>
-                          </div>
+                          <p className="checkout-steps"><span className={checkoutStep === 1 ? "is-on" : ""}>Step 1 · Choose your Stage 1 Creator Pack</span><span className={checkoutStep === 2 ? "is-on" : ""}>Step 2 · Bag Summary &amp; Shipping</span></p>
+                          <p className="mc-title big">{checkoutStep === 1 ? "Build your Stage 1 Creator Pack." : "Confirm shipping and place your order."}</p>
+                          <p className="mc-meta plain">Any mix of eligible Stage 1 items totalling US$250 RRP or under. Mix Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle. You may add the same piece more than once.</p>
+                          {stage1Declined ? <p className="mc-meta plain">The previous gift request was declined. You can place the order again after checking sizing and shipping.</p> : null}
+                          {checkoutStep === 1 ? (
+                            <>
+                              <Stage1BagPicker
+                                products={hub.catalog}
+                                items={stage1Bag}
+                                selections={stage1Selections}
+                                country={(hub.creator.country === "CA" || hub.creator.country === "AU" ? hub.creator.country : "US")}
+                                sports={hub.creator.sports}
+                                idPrefix="hub-s1"
+                                onChange={(next, nextSelections) => {
+                                  setStage1Bag(next);
+                                  setStage1Selections(nextSelections);
+                                }}
+                              />
+                              <p className="bag-meter">{bagItemCount(stage1Bag)} {bagItemCount(stage1Bag) === 1 ? "item" : "items"} · ${formatUsd(bagTotalUsd(stage1Bag))} / $250 USD RRP (${formatUsd(Math.max(0, STAGE1_BAG_LIMIT_USD - bagTotalUsd(stage1Bag)))} remaining)</p>
+                              <button type="button" className="btn s2" disabled={stage1Bag.length === 0} onClick={() => setCheckoutStep(2)}>Continue to Shipping</button>
+                            </>
+                          ) : (
+                            <div className="checkout-grid">
+                              <form className="ship-form" onSubmit={(event) => { event.preventDefault(); placeOrder("s1"); }}>
+                                <p className="mc-k">Shipping Details</p>
+                                <div className="ship-row">
+                                  <label>First name<input autoComplete="given-name" value={shipping.firstName} onChange={(e) => setShipping({ ...shipping, firstName: e.target.value })} /></label>
+                                  <label>Last name<input autoComplete="family-name" value={shipping.lastName} onChange={(e) => setShipping({ ...shipping, lastName: e.target.value })} /></label>
+                                </div>
+                                <label>Street address<input autoComplete="address-line1" value={shipping.address1} onChange={(e) => setShipping({ ...shipping, address1: e.target.value })} /></label>
+                                <label>Apartment / suite<input autoComplete="address-line2" value={shipping.address2} onChange={(e) => setShipping({ ...shipping, address2: e.target.value })} /></label>
+                                <div className="ship-row">
+                                  <label>City<input autoComplete="address-level2" value={shipping.city} onChange={(e) => setShipping({ ...shipping, city: e.target.value })} /></label>
+                                  <label>State / province<input autoComplete="address-level1" value={shipping.province} onChange={(e) => setShipping({ ...shipping, province: e.target.value })} /></label>
+                                </div>
+                                <div className="ship-row">
+                                  <label>ZIP / postcode<input autoComplete="postal-code" value={shipping.zip} onChange={(e) => setShipping({ ...shipping, zip: e.target.value })} /></label>
+                                  <label>Country<input autoComplete="country" value={hub.creator.country === "CA" ? "Canada" : hub.creator.country === "AU" ? "Australia" : "United States"} readOnly /></label>
+                                </div>
+                                <label>Phone<input autoComplete="tel" value={shipping.phone} onChange={(e) => setShipping({ ...shipping, phone: e.target.value })} /></label>
+                                <button type="button" className="btn outline" onClick={() => setCheckoutStep(1)}>Back to Creator Pack</button>
+                              </form>
+                              <div>
+                                <Stage1OrderSummary
+                                  items={stage1Bag}
+                                  onRemove={(key) => setStage1Bag((current) => current.flatMap((item) => {
+                                    if (bagItemKey(item) !== key) return [item];
+                                    const quantity = bagItemQuantity(item) - 1;
+                                    return quantity > 0 ? [{ ...item, quantity }] : [];
+                                  }))}
+                                />
+                                <button type="button" className="btn s2 place-order" disabled={placing || stage1Bag.length === 0 || !shippingReady()} onClick={() => placeOrder("s1")}>{placing ? "Placing order…" : "Place Order"}</button>
+                              </div>
+                            </div>
+                          )}
                         </>
                       )}
                       {(hub.creator.stage === "s2" || hub.creator.stage === "paid") && !stage2Order ? (
                         <div style={{ marginTop: 18 }}>
-                          <p className="mc-k gold">Stage 2 invitation</p>
-                          <p className="mc-title">Choose a Golf Bag or Punching Bag.</p>
-                          {stage2Declined ? <p className="mc-meta plain">The previous Stage 2 gift request was declined. You can submit again.</p> : null}
+                          <p className="mc-k gold">Stage 2 · Larger-Value Gift Unlock</p>
+                          <p className="mc-title">Choose a premium MVP item.</p>
+                          <p className="mc-meta plain">Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags &amp; Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program.</p>
+                          {stage2Declined ? <p className="mc-meta plain">The previous Stage 2 gift request was declined. You can place the order again.</p> : null}
                           <select value={stage2Pick} onChange={(e) => { setStage2Pick(e.target.value); setStage2Selection({}); }} style={{ width: "100%", minHeight: 48, marginTop: 8 }}>
                             <option value="">Select a Stage 2 gift</option>
                             {stage2Options.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
@@ -452,7 +533,24 @@ export function HubApp() {
                           {stage2Product ? (
                             <VariantFields product={stage2Product} selection={stage2Selection} onChange={setStage2Selection} idPrefix="hub-s2" />
                           ) : null}
-                          <button type="button" className="btn s2" onClick={() => placeOrder("s2")}>Submit Stage 2 Gift for Approval</button>
+                          <div className="ship-form" style={{ marginTop: 16 }}>
+                            <p className="mc-k">Shipping Details</p>
+                            <div className="ship-row">
+                              <label>First name<input autoComplete="given-name" value={shipping.firstName} onChange={(e) => setShipping({ ...shipping, firstName: e.target.value })} /></label>
+                              <label>Last name<input autoComplete="family-name" value={shipping.lastName} onChange={(e) => setShipping({ ...shipping, lastName: e.target.value })} /></label>
+                            </div>
+                            <label>Street address<input autoComplete="address-line1" value={shipping.address1} onChange={(e) => setShipping({ ...shipping, address1: e.target.value })} /></label>
+                            <label>Apartment / suite<input autoComplete="address-line2" value={shipping.address2} onChange={(e) => setShipping({ ...shipping, address2: e.target.value })} /></label>
+                            <div className="ship-row">
+                              <label>City<input autoComplete="address-level2" value={shipping.city} onChange={(e) => setShipping({ ...shipping, city: e.target.value })} /></label>
+                              <label>State / province<input autoComplete="address-level1" value={shipping.province} onChange={(e) => setShipping({ ...shipping, province: e.target.value })} /></label>
+                            </div>
+                            <div className="ship-row">
+                              <label>ZIP / postcode<input autoComplete="postal-code" value={shipping.zip} onChange={(e) => setShipping({ ...shipping, zip: e.target.value })} /></label>
+                              <label>Phone<input autoComplete="tel" value={shipping.phone} onChange={(e) => setShipping({ ...shipping, phone: e.target.value })} /></label>
+                            </div>
+                          </div>
+                          <button type="button" className="btn s2" disabled={placing || !stage2Pick || !shippingReady()} onClick={() => placeOrder("s2")}>{placing ? "Placing order…" : "Place Order"}</button>
                         </div>
                       ) : null}
                       {stage2Order ? <p className="mc-meta plain" style={{ marginTop: 16 }}>Stage 2 · {giftLabel(stage2Order.product_title, stage2Order.variant_title)} · {giftHubStatus(stage2Order.status, stage2Order.tracking_number)}{stage2Order.shopify_order_ref ? ` · ${stage2Order.shopify_order_ref}` : ""}</p> : null}
@@ -511,16 +609,16 @@ export function HubApp() {
               <div className="wrap">
                 <p className="eyebrow center">Your progression</p>
                 <ol>
-                  <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Starter Creator Bag + 15% Commission</h3><p>Up to 2 items totalling US$250 RRP or under, maximum 1 racquet. Upload 5 unique stills in use + 1 unboxing or product-in-use video (min. 30s, clean files) within 45 days — no public post required.</p></li>
-                  <li className={hub.creator.stage === "s2" ? "current" : ""}><span className="lvl">Stage 2</span><h3>Larger-Value Gift Unlock</h3><p>Unlocks Golf Bags &amp; Heavy Punching Bags once Stage 1 is complete. Deliverables: 5 unique images + 1 tagged social post + 1 clean video (min. 30s) within 45 days.</p></li>
-                  <li className={hub.creator.stage === "paid" ? "current" : ""}><span className="lvl">Stage 3</span><h3>Paid Ambassador Program (3–6 months)</h3><p>Invite-only paid retainer for standout creators, at MVP&apos;s discretion.</p></li>
+                  <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Starter Creator Bag + 15% Commission</h3><p>Any mix of eligible items totalling US$250 RRP or under. Upload 5 unique stills in use + 1 unboxing or product-in-use video (min. 30s, clean files) within 45 days — no public post required.</p></li>
+                  <li className={hub.creator.stage === "s2" ? "current" : ""}><span className="lvl">Stage 2</span><h3>Larger-Value Gift Unlock</h3><p>Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags &amp; Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program.</p></li>
+                  <li className={hub.creator.stage === "paid" ? "current" : ""}><span className="lvl">Stage 3</span><h3>Paid Ambassador Program (3–6 months)</h3><p>Invite-only 3–6 month paid contracts for content creation for standout creators, at MVP&apos;s discretion.</p></li>
                 </ol>
               </div>
             </section>
 
             <section className="strip">
               <div className="wrap cols">
-                <div className="col"><h3>Your Content &amp; Terms</h3><p>Stage 1 Creator Bag: up to 2 items, US$250 RRP or under, maximum 1 racquet. Content: 5 unique stills in use + 1 unboxing &amp; reaction or product-in-use video (min. 30s, clean files) within 45 days. Stage 2: 5 unique images + 1 tagged social post + 1 video min. 30s within 45 days.</p></div>
+                <div className="col"><h3>Your Content &amp; Terms</h3><p>Stage 1 Creator Bag: any mix of eligible items totalling US$250 RRP or under. Content: 5 unique stills in use + 1 unboxing &amp; reaction or product-in-use video (min. 30s, clean files) within 45 days. Stage 2 Larger-Value Gift Unlock: Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags &amp; Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program.</p></div>
                 <div className="col"><h3>Brand &amp; Disclosure</h3><p>Real MVP photography and footage only. Please disclose your MVP partnership on sponsored posts. Content licence: indefinite for organic and website use; 12 months for paid advertising.</p></div>
                 <div className="col"><h3>Questions?</h3><p>Need sizing help, a shipping update, or shoot notes? Email us at <a href="mailto:info@themvp.co.nz">info@themvp.co.nz</a>.</p></div>
               </div>
