@@ -16,6 +16,7 @@ type HubState = {
     email: string;
     stage: string;
     country: string;
+    sports: string[];
     address_line: string;
     stage1_product_id: string | null;
     stage1_product_title: string | null;
@@ -76,7 +77,7 @@ export function HubApp() {
     setAddress(data.creator.address_line);
     setSignedName(data.creator.full_name);
     const storedBag = parseStage1Bag(data.creator.stage1_bag_json);
-    const nextBag =
+    const legacyBag =
       storedBag.length > 0
         ? storedBag
         : bagFromLegacy({
@@ -86,6 +87,24 @@ export function HubApp() {
             variantTitle: data.creator.stage1_variant_title,
             variantOptions: data.creator.stage1_variant_options,
           });
+    const nextBag = legacyBag.flatMap((item) => {
+      const product = data.catalog.find((entry) => entry.id === item.productId);
+      if (!product) return [];
+      const variant =
+        product.variants.find((entry) => entry.id === item.variantId) ||
+        product.variants.find((entry) => entry.available) ||
+        product.variants[0];
+      return [{
+        ...item,
+        productTitle: product.title,
+        productImage: product.image || item.productImage,
+        variantId: variant?.id ?? item.variantId,
+        variantTitle: variant && variant.title !== "Default" ? variant.title : item.variantTitle,
+        variantOptions: variant?.options || item.variantOptions,
+        shopifyVariantId: variant?.shopifyVariantId ?? product.shopifyVariantId ?? item.shopifyVariantId,
+        rrpUsd: variant?.rrpUsd ?? product.rrpUsd ?? item.rrpUsd,
+      }];
+    });
     setStage1Bag(nextBag);
     setStage1Selections(Object.fromEntries(nextBag.map((item) => [item.productId, item.variantOptions || {}])));
     setPayoutMethod(data.creator.payout_method || "paypal");
@@ -382,8 +401,7 @@ export function HubApp() {
                   <p className="eyebrow">Your hub</p>
                   <p className="stage-pill">{stageLabel}</p>
                 </div>
-                <div className="mine-grid">
-                  <article className="mc">
+                <article className="mc mc-bag">
                     <h3>My Gift Order</h3>
                     <div className="mc-body">
                       {stage1Order ? (
@@ -407,16 +425,19 @@ export function HubApp() {
                             items={stage1Bag}
                             selections={stage1Selections}
                             country={(hub.creator.country === "CA" || hub.creator.country === "AU" ? hub.creator.country : "US")}
+                            sports={hub.creator.sports}
                             idPrefix="hub-s1"
                             onChange={(next, nextSelections) => {
                               setStage1Bag(next);
                               setStage1Selections(nextSelections);
                             }}
                           />
-                          <label className="mc-meta plain">Shipping address
-                            <input value={address} onChange={(e) => setAddress(e.target.value)} style={{ width: "100%", marginTop: 8, minHeight: 48, padding: "10px 12px", border: "1px solid rgba(1,51,8,.28)", background: "#FAF8F2" }} />
-                          </label>
-                          <button type="button" className="btn s2" onClick={() => placeOrder("s1")}>Submit Stage 1 Creator Bag for Approval</button>
+                          <div className="bag-submit">
+                            <label className="mc-meta plain">Shipping address
+                              <input value={address} onChange={(e) => setAddress(e.target.value)} />
+                            </label>
+                            <button type="button" className="btn s2" onClick={() => placeOrder("s1")}>Submit Creator Bag for MVP Approval</button>
+                          </div>
                         </>
                       )}
                       {(hub.creator.stage === "s2" || hub.creator.stage === "paid") && !stage2Order ? (
@@ -436,8 +457,9 @@ export function HubApp() {
                       ) : null}
                       {stage2Order ? <p className="mc-meta plain" style={{ marginTop: 16 }}>Stage 2 · {giftLabel(stage2Order.product_title, stage2Order.variant_title)} · {giftHubStatus(stage2Order.status, stage2Order.tracking_number)}{stage2Order.shopify_order_ref ? ` · ${stage2Order.shopify_order_ref}` : ""}</p> : null}
                     </div>
-                  </article>
+                </article>
 
+                <div className="mine-grid mine-grid-secondary">
                   <article className="mc">
                     <h3>My Uploaded Content</h3>
                     <ul className="clist">

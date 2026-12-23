@@ -41,6 +41,38 @@ export function isHeritageBall(product: Pick<CatalogProduct, "title" | "handle">
   return /(baseball|basketball|football|soccer)/.test(hay) && !/(bag|bundle)/.test(hay);
 }
 
+export type Stage1BagCategory = "golf" | "boxing" | "racquet" | "balls" | "lifestyle";
+
+export const STAGE1_BAG_CATEGORIES: { id: Stage1BagCategory; label: string }[] = [
+  { id: "golf", label: "Golf" },
+  { id: "boxing", label: "Boxing & MMA" },
+  { id: "racquet", label: "Racquet Sports" },
+  { id: "balls", label: "Heritage Leather Balls" },
+  { id: "lifestyle", label: "Lifestyle" },
+];
+
+export function stage1BagCategory(product: CatalogProduct): Stage1BagCategory {
+  if (product.sport === "golf") return "golf";
+  if (product.sport === "boxing") return "boxing";
+  if (isRacquetItem(product)) return "racquet";
+  if (isHeritageBall(product)) return "balls";
+  return "lifestyle";
+}
+
+export function defaultStage1BagCategory(sports: string[] | null | undefined): Stage1BagCategory {
+  const primary = (sports || [])[0];
+  if (primary === "boxing" || primary === "racquet" || primary === "lifestyle" || primary === "golf") return primary;
+  return "golf";
+}
+
+export function bagBlockLabel(reason: string | null): string | null {
+  if (!reason) return null;
+  if (reason === "Would exceed $250 USD RRP") return "Over $250 limit";
+  if (reason === "Maximum 1 racquet") return "Max 1 racquet";
+  if (reason === "Bag already has 2 items") return "Bag full";
+  return reason;
+}
+
 export function productRrpUsd(product: CatalogProduct, variantId?: string | null): number | null {
   const variant = variantId
     ? product.variants.find((item) => item.id === variantId || item.shopifyVariantId === variantId)
