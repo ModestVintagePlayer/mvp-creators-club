@@ -341,7 +341,7 @@ export async function createGiftDraftOrder(input: {
             variantId: shopifyVariantId,
             quantity: 1,
             appliedDiscount: {
-              title: "Athlete & Creator Program gift",
+              title: "MVP Creators Club gift",
               value: 100,
               valueType: "PERCENTAGE",
             },

@@ -16,7 +16,7 @@ export async function POST(request: Request) {
 
   const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
   if (!creator || creator.stage === "pending" || creator.stage === "declined" || isAdminEmail(creator.email)) {
-    return bad("Only an approved creator Hub can be previewed.", 404);
+    return bad("Only an approved Creator Hub can be previewed.", 404);
   }
 
   const session = await createSession("creator", creator.id);

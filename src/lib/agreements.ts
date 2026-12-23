@@ -5,7 +5,7 @@ export type AgreementKind = "stage1" | "stage2" | "paid";
 export function agreementTitle(kind: AgreementKind): string {
   if (kind === "stage1") return "Stage 1 Creator Agreement";
   if (kind === "stage2") return "Stage 2 Pack Unlock Addendum";
-  return "Paid Program Agreement — 3–6 Months";
+  return "Paid Ambassador Program Agreement — 3–6 Months";
 }
 
 export function agreementHtml(input: {
@@ -53,7 +53,7 @@ export function agreementHtml(input: {
     <p>Stage 2 unlocks larger-value gifts, including Golf Bags and Heavy Punching Bags, after Stage 1 completion and an MVP invite.</p>
     <h2>Stage 2 deliverables</h2>
     <p>Within 45 days of receiving the Stage 2 gear, the creator will upload 5 unique images, publish 1 tagged social post, and upload 1 clean video of at least 30 seconds.</p>
-    <p>Commercial terms remain 15% ambassador commission and 10% off for followers. Content licence remains indefinite for organic and website use, and 12 months for paid advertising. There is no exclusivity and there are no product protection clauses.</p>
+    <p>Commercial terms remain 15% creator commission and 10% off for followers. Content licence remains indefinite for organic and website use, and 12 months for paid advertising. There is no exclusivity and there are no product protection clauses.</p>
     <p>The one-off US$200 paid ad feature bonus continues to apply only when a piece of content scales past US$1,000 in paid ad spend, not for organic use or initial ad testing. MVP Creators Club perks continue.</p>
   `;
 
@@ -77,7 +77,7 @@ export function agreementHtml(input: {
   p,li{font-size:16px}
 </style></head>
 <body><main>
-  <p class="eyebrow">Modest Vintage Player · Athlete &amp; Creator Program</p>
+  <p class="eyebrow">Modest Vintage Player · MVP Creators Club</p>
   <h1>${escapeHtml(agreementTitle(input.kind))}</h1>
   <p>Reference ${ref}</p>
   ${body}

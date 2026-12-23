@@ -332,7 +332,7 @@ export function adminPingEmail(input: {
 }) {
   const socials = { instagram: input.instagram, tiktok: input.tiktok, youtube: input.youtube };
   return {
-    subject: `New ambassador application · ${input.name}`,
+    subject: `New creator application · ${input.name}`,
     html: wrap(
       "New application to review",
       `<p style="margin:0 0 14px;">${escapeHtml(input.name)} (${escapeHtml(input.email)}) applied from ${escapeHtml(input.country)}.</p>
@@ -391,7 +391,7 @@ export function contentUploadedEmail(input: {
   return {
     subject: `New content uploaded · ${input.name}`,
     html: wrap(
-      "New ambassador content to review",
+      "New creator content to review",
       `<p style="margin:0 0 14px;">${escapeHtml(input.name)} (${escapeHtml(input.email)}) uploaded ${escapeHtml(input.kind)} for ${escapeHtml(input.stage)}.</p>
        <p style="margin:0 0 14px;">Social: ${socialLinksHtml(socials)}</p>
        <p style="margin:0 0 14px;">File: ${escapeHtml(input.filename)} · ${escapeHtml(input.mimeType)}</p>

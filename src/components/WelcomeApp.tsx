@@ -113,8 +113,8 @@ export function WelcomeApp() {
         <div className="wrap">
           <img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" />
           <div className="head-right">
-            <span className="prog">Athlete &amp; Creator Program</span>
-            <a className="amb-login" href="/hub">Ambassador Login</a>
+            <span className="prog">MVP Creators Club</span>
+            <a className="amb-login" href="/hub">Creator Hub</a>
           </div>
         </div>
       </header>
@@ -123,7 +123,7 @@ export function WelcomeApp() {
         <section className="hero" id="top">
           <div className="wrap">
             <div className="hero-copy">
-              <p className="eyebrow">Athlete &amp; Creator Program &nbsp;·&nbsp; USA &nbsp;·&nbsp; AU &nbsp;·&nbsp; CA</p>
+              <p className="eyebrow">MVP Creators Club &nbsp;·&nbsp; USA &nbsp;·&nbsp; AU &nbsp;·&nbsp; CA</p>
               <h1>Join the MVP<br /><em>Creators Club.</em></h1>
               <p className="lede">Apply to partner with Modest Vintage Player. There is nothing to pay to join — once approved, choose a gifted gear pack tailored to your sport, share your code with your followers, and earn on every order.</p>
               <div className="hero-cta">
@@ -305,7 +305,7 @@ export function WelcomeApp() {
               <h2>Questions, answered.</h2>
             </div>
             <details open><summary>Is the program invite-only?</summary><p>Yes. Places are by invitation, and there is nothing to pay to join. If you think you would be a good fit, you can still introduce yourself through our application. Stage 1 is currently open to creators in the United States, Australia, and Canada.</p></details>
-            <details><summary>How does my pack unlock?</summary><p>You begin with one Stage 1 piece. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags, chosen from live, in-stock MVP pieces. Creators with a strong aesthetic and/or who go over and above may be invited by MVP into our Paid Ambassador program (3–6 months).</p></details>
+            <details><summary>How does my pack unlock?</summary><p>You begin with one Stage 1 piece. Once your Stage 1 content and agreement are complete, your larger-value Stage 2 gift unlocks, including Golf Bags and Heavy Punching Bags, chosen from live, in-stock MVP pieces. Creators with a strong aesthetic and/or who go over and above may be invited by MVP into our Paid Ambassador Program (3–6 months).</p></details>
             <details><summary>How do I upload my content?</summary><p>Through your Creator Hub. You can send clean high-res stills and video files straight from your phone after you are approved.</p></details>
             <details><summary>What content do I need to create?</summary><p>Stage 1: 5 unique stills of the product in use + 1 unboxing &amp; reaction video or 1 product-in-use video (min. 30 seconds), uploaded within 45 days of receiving your gear — clean files without baked-in text or copyrighted music overlays, and no public social post required (posting with your 10% follower code is optional to earn 15% commission). Stage 2: 5 unique images + 1 tagged social post + 1 clean video (min. 30 seconds) within 45 days of receiving your gear.</p></details>
             <details><summary>How and when do I get paid?</summary><p>Your code, sales and 15% commission are tracked in the Creator Hub. Commissions stay pending for 30 days, then become eligible for the monthly payout to your saved PayPal or Wise email. Separately, a one-off US$200 cash bonus is paid when a piece of your content scales past US$1,000 in MVP paid ad spend. That bonus does not apply to organic social or website use, or to initial ad testing.</p></details>
@@ -397,7 +397,7 @@ export function WelcomeApp() {
           </div>
         </section>
       </main>
-      <footer>Modest Vintage Player &nbsp;·&nbsp; Athlete &amp; Creator Program</footer>
+      <footer>Modest Vintage Player &nbsp;·&nbsp; MVP Creators Club</footer>
       <TermsModal open={termsOpen} onClose={() => setTermsOpen(false)} />
     </>
   );

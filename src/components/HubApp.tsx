@@ -187,9 +187,9 @@ export function HubApp() {
     <>
       <header className={!hub ? "site-head site-head-login" : "site-head"}>
         <div className="wrap">
-          <a className="site-logo" href="/" aria-label="Modest Vintage Player, back to the Athlete & Creator Program"><img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" /></a>
+          <a className="site-logo" href="/" aria-label="Modest Vintage Player, back to the MVP Creators Club"><img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" /></a>
           {!hub ? (
-            <div className="head-right"><a className="prog" href="/">Athlete &amp; Creator Program</a></div>
+            <div className="head-right"><a className="prog" href="/">MVP Creators Club</a></div>
           ) : (
             <div className="head-right"><button type="button" className="quiet" onClick={signOut}>Sign out</button></div>
           )}
@@ -202,7 +202,7 @@ export function HubApp() {
             <div className="login-side">
               <div className="login-card">
                 <p className="eyebrow">Approved Creators</p>
-                <h1 id="loginTitle">Ambassador<br /><em style={{ fontStyle: "italic", fontWeight: 400 }}>Hub</em></h1>
+                <h1 id="loginTitle">Creator<br /><em style={{ fontStyle: "italic", fontWeight: 400 }}>Hub</em></h1>
                 {!sent ? (
                   <>
                     <p className="helper">Enter your approved email address to receive a private sign-in link.</p>
@@ -235,7 +235,7 @@ export function HubApp() {
           <div>
             <section className="hub-intro">
               <div className="wrap">
-                <p className="eyebrow">MVP Ambassador Hub</p>
+                <p className="eyebrow">MVP Creator Hub</p>
                 <h1>You made<br /><em>the team.</em></h1>
                 <p className="sub">{hub.creator.full_name}. Upload your latest shoots or check your personal code and payouts.</p>
                 <p className="club-note">MVP Creators Club: early access to new drops and limited small-batch releases, eligibility for Quarterly Creator Spotlights, and priority fast-track to Stage 2 and Stage 3. A one-off US$200 bonus applies only when a piece of content scales past US$1,000 in paid ad spend.</p>
@@ -243,7 +243,7 @@ export function HubApp() {
             </section>
             {notice ? <p className="wrap" role="status">{notice}</p> : null}
             <HubLookbook embedUrl={hub.instagramEmbedUrl} />
-            <section className="actions" aria-label="Ambassador actions">
+            <section className="actions" aria-label="Creator Hub actions">
               <div className="wrap grid2">
                 <article className="act">
                   <p className="num">01</p>
@@ -459,7 +459,7 @@ export function HubApp() {
           </div>
         ) : null}
       </main>
-      <footer>Modest Vintage Player &nbsp;·&nbsp; Athlete &amp; Creator Program</footer>
+      <footer>Modest Vintage Player &nbsp;·&nbsp; MVP Creators Club</footer>
     </>
   );
 }

@@ -213,8 +213,8 @@ export async function seedIfEmpty(): Promise<void> {
   await rawSql(
     `insert into email_log (id, template, recipient, subject, body_html, body_text, status, provider, creator_id)
      values
-     ('eml_seed1','application_received','maya.ellison@example.com','Application received · MVP Athlete & Creator Program','<p>Sample application received email.</p>','Sample application received email.','logged','log','cr_maya'),
-     ('eml_seed2','admin_application_ping','josh@themvp.co.nz','New ambassador application · Maya Ellison','<p>Sample admin ping.</p>','Sample admin ping.','logged','log','cr_maya')`,
+     ('eml_seed1','application_received','maya.ellison@example.com','Application received · MVP Creators Club','<p>Sample application received email.</p>','Sample application received email.','logged','log','cr_maya'),
+     ('eml_seed2','admin_application_ping','josh@themvp.co.nz','New creator application · Maya Ellison','<p>Sample admin ping.</p>','Sample admin ping.','logged','log','cr_maya')`,
   );
 }
 

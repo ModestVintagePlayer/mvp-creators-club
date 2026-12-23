@@ -40,7 +40,7 @@ type Contract = { id: string; creator_id: string; title: string; reference: stri
 type Email = { id: string; template: string; recipient: string; subject: string; status: string; provider: string; created_at: string; body_html: string };
 type PayoutRow = { creatorId: string; name: string; email: string; discountCode: string | null; payoutMethod: string | null; payoutEmail: string | null; pendingCents: number; approvedCents: number; paidCents: number };
 
-const STAGE_LABEL: Record<string, string> = { pending: "Pending Approval", s1: "Stage 1", s2: "Stage 2", paid: "Paid Program 3–6 mo", declined: "Declined" };
+const STAGE_LABEL: Record<string, string> = { pending: "Pending Approval", s1: "Stage 1", s2: "Stage 2", paid: "Paid Ambassador 3–6 mo", declined: "Declined" };
 
 export function AdminApp() {
   const [ready, setReady] = useState(false);
@@ -186,7 +186,7 @@ export function AdminApp() {
         <div className="wrap">
           <div className="brand">
             <a href="/"><img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" /></a>
-            <span className="lbl">Admin · Athlete &amp; Creator Program</span>
+            <span className="lbl">Admin · MVP Creators Club</span>
           </div>
           <nav className="head-links">
             <a className="plain" href="/">Welcome Page</a>
@@ -333,7 +333,7 @@ export function AdminApp() {
               <div className="stat"><b>{creators.filter((c) => c.stage === "pending").length}</b><span>Pending Applications</span></div>
               <div className="stat"><b>{creators.filter((c) => c.stage === "s1").length}</b><span>Stage 1</span></div>
               <div className="stat"><b>{creators.filter((c) => c.stage === "s2").length}</b><span>Stage 2 Unlocked</span></div>
-              <div className="stat"><b>{creators.filter((c) => c.stage === "paid").length}</b><span>Paid Program (3–6 mo)</span></div>
+              <div className="stat"><b>{creators.filter((c) => c.stage === "paid").length}</b><span>Paid Ambassador (3–6 mo)</span></div>
             </div>
             <div className="filters">
               <div className="fgroup"><span className="fl">Sport</span>
@@ -342,7 +342,7 @@ export function AdminApp() {
                 ))}
               </div>
               <div className="fgroup"><span className="fl">Stage</span>
-                {[["all", "All Stages"], ["pending", "Pending Approval"], ["s1", "Stage 1"], ["s2", "Stage 2"], ["paid", "Paid Program 3–6 mo"]].map(([id, label]) => (
+                {[["all", "All Stages"], ["pending", "Pending Approval"], ["s1", "Stage 1"], ["s2", "Stage 2"], ["paid", "Paid Ambassador 3–6 mo"]].map(([id, label]) => (
                   <button key={id} type="button" className="pill" aria-pressed={stage === id} onClick={() => setStage(id)}>{label}</button>
                 ))}
               </div>
@@ -474,7 +474,7 @@ export function AdminApp() {
                           </select>
                         </label>
                         <textarea value={paidTerms} onChange={(e) => setPaidTerms(e.target.value)} style={{ width: "100%", minHeight: 72, marginTop: 8 }} />
-                        <button type="button" className="prog-btn alt" disabled={current.stage === "paid"} onClick={() => act("paid", current.id, { months: paidMonths, terms: paidTerms })}><b>{current.stage === "paid" ? "In Paid Program (3–6 mo)" : "Invite to Paid Program (3–6 mo)"}</b><small>By MVP discretion — triggers the paid agreement.</small></button>
+                        <button type="button" className="prog-btn alt" disabled={current.stage === "paid"} onClick={() => act("paid", current.id, { months: paidMonths, terms: paidTerms })}><b>{current.stage === "paid" ? "In Paid Ambassador Program (3–6 mo)" : "Invite to Paid Ambassador Program (3–6 mo)"}</b><small>By MVP discretion — triggers the Paid Ambassador agreement.</small></button>
                       </>
                     )}
                   </div>
@@ -706,7 +706,7 @@ export function AdminApp() {
           </section>
         ) : null}
       </main>
-      <footer>Modest Vintage Player · Admin · Athlete &amp; Creator Program</footer>
+      <footer>Modest Vintage Player · Admin · MVP Creators Club</footer>
       {toast ? <div className="toast show">{toast}</div> : null}
     </>
   );

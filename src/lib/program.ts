@@ -173,7 +173,7 @@ export async function approveGiftOrder(orderId: string): Promise<void> {
       country: creator.country,
       product,
       variantId: order.shopify_variant_id,
-      note: `MVP Athlete & Creator Program ${order.stage === "s2" ? "Stage 2" : "Stage 1"} gift for ${creator.full_name}${order.variant_title ? ` · ${order.variant_title}` : ""}`,
+      note: `MVP Creators Club ${order.stage === "s2" ? "Stage 2" : "Stage 1"} gift for ${creator.full_name}${order.variant_title ? ` · ${order.variant_title}` : ""}`,
       adminApproved: true,
     });
     await sql(

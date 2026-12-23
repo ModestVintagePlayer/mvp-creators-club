@@ -1,4 +1,4 @@
-# MVP Athlete & Creator Program
+# MVP Creators Club
 
 Stage 1 web application for Modest Vintage Player.
 
