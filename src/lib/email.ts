@@ -14,6 +14,7 @@ export type EmailTemplate =
   | "admin_magic_link"
   | "admin_application_ping"
   | "gift_order_pending"
+  | "gift_order_placed"
   | "content_uploaded";
 
 type SendInput = {

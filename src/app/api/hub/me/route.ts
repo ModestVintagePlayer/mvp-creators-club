@@ -16,7 +16,7 @@ export async function GET() {
 
   const [contracts, orders, uploads, catalog, instagramEmbedUrl, earnings] = await Promise.all([
     sql("select id, kind, title, reference, status, signed_name, signed_at, created_at from contracts where creator_id = $1 order by created_at", [creator.id]),
-    sql("select id, stage, product_id, product_title, product_image, shopify_order_ref, status, tracking_number, tracking_url, mode, variant_title, created_at, shipped_at, delivered_at from gift_orders where creator_id = $1 order by created_at", [creator.id]),
+    sql("select id, stage, product_id, product_title, product_image, shopify_order_ref, status, tracking_number, tracking_url, mode, variant_title, bag_json, shipping_address, created_at, shipped_at, delivered_at from gift_orders where creator_id = $1 order by created_at", [creator.id]),
     sql("select id, stage, kind, title, filename, mime_type, byte_size, status, review_note, scaled_paid_ad, bonus_earned_at, created_at from content_uploads where creator_id = $1 order by created_at desc", [creator.id]),
     loadCatalog(),
     readInstagramEmbedUrl(),

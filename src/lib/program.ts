@@ -113,7 +113,7 @@ export async function invitePaid(creatorId: string, origin: string, months: numb
     throw new Error("This creator cannot be invited to the paid program");
   }
   const duration = months === 4 || months === 5 || months === 6 ? months : 3;
-  const retainer = terms.trim() || "Paid retainer at MVP's discretion, reviewed with the creator before signing.";
+  const retainer = terms.trim() || "3–6 month paid contracts for content creation, reviewed with the creator before signing.";
   await sql(
     "update creators set stage = 'paid', paid_duration_months = $2, paid_retainer_terms = $3, updated_at = now() where id = $1",
     [creatorId, duration, retainer],
@@ -188,7 +188,7 @@ export async function approveGiftOrder(orderId: string): Promise<void> {
         ? bag.map((item) => {
             const live = catalog.products.find((entry) => entry.id === item.productId);
             if (!live) throw new Error(`${item.productTitle} is no longer available.`);
-            return { product: live, variantId: item.shopifyVariantId };
+            return { product: live, variantId: item.shopifyVariantId, quantity: item.quantity || 1 };
           })
         : undefined;
     if (order.stage === "s1" && (!lineItems || lineItems.length === 0) && !product) {
@@ -202,6 +202,7 @@ export async function approveGiftOrder(orderId: string): Promise<void> {
       product: product || lineItems![0].product,
       variantId: order.shopify_variant_id,
       lineItems,
+      stage: order.stage === "s2" ? "s2" : "s1",
       note: `MVP Creators Club ${order.stage === "s2" ? "Stage 2" : "Stage 1"} gift for ${creator.full_name}${
         order.stage === "s1" && bag.length > 0 ? ` · ${bagLabel(bag)}` : order.variant_title ? ` · ${order.variant_title}` : ""
       }`,
