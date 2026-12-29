@@ -379,13 +379,18 @@ export async function markDispatched(orderId: string, tracking: string, origin?:
   if (!giftCanFulfil(order.status)) {
     throw new Error("Approve this gift order before marking it dispatched.");
   }
-  const alreadyShipped = order.status === "shipped";
   const trackingNumber = tracking === "TRACKING-PENDING" ? "" : tracking;
-  await sql(
-    "update gift_orders set status = 'shipped', tracking_number = $2, shipped_at = now() where id = $1",
+  const shipped = await sqlOne<{ id: string }>(
+    `update gift_orders
+     set status = 'shipped', tracking_number = coalesce($2, tracking_number), shipped_at = coalesce(shipped_at, now())
+     where id = $1 and status = 'placed'
+     returning id`,
     [orderId, trackingNumber || null],
   );
-  if (!alreadyShipped && (order.stage === "s1" || order.stage === "s2")) {
+  if (!shipped && order.status === "shipped" && trackingNumber) {
+    await sql("update gift_orders set tracking_number = $2 where id = $1 and status = 'shipped'", [orderId, trackingNumber]);
+  }
+  if (shipped && (order.stage === "s1" || order.stage === "s2")) {
     const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [order.creator_id]);
     if (creator) {
       const mail = kitDispatchedEmail(

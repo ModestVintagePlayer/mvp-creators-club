@@ -465,6 +465,11 @@ footer{padding:36px 0;text-align:center;font-size:12px;letter-spacing:.18em;text
 .actions-pair{padding-top:8px}
 .actions-pair .act{padding:24px}
 .kit-sticky{margin-top:16px}
+.gift-tracking{display:grid;gap:8px;margin:10px 0}
+.gift-progress{margin:0;color:var(--green);font-size:15px}
+.gift-shipment{padding:10px 0;border-top:1px solid var(--line)}
+.gift-shipment-status{margin:0 0 4px;color:var(--green)}
+.gift-tracking a{color:var(--green)}
 .onboard .wrap{width:min(760px,100% - 48px)}
 .onboard-kit .wrap{width:min(1120px,100% - 48px)}
 input,select,textarea{font-size:16px}

@@ -7,11 +7,13 @@ import { readInstagramEmbedUrl } from "@/lib/instagram-embed";
 import { payoutLedger } from "@/lib/payouts";
 import { loadCatalog } from "@/lib/shopify";
 import { promoteMatureCommissions } from "@/lib/affiliate";
+import { refreshGiftFulfillmentsSoon } from "@/lib/gift-sync";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   if (!(await currentAdmin())) return bad("Admin sign-in required.", 401);
+  refreshGiftFulfillmentsSoon();
   await backfillApprovedDiscounts();
   await promoteMatureCommissions();
   const [creators, orders, uploads, contracts, emails, instagramEmbedUrl, catalog, payouts, affiliateOrders] = await Promise.all([

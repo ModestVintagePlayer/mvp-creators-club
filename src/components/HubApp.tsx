@@ -15,6 +15,7 @@ import { CreatorPreviewBar } from "./CreatorPreviewBar";
 import { HubInstagramEmbed, HubLookbook } from "./HubLookbook";
 import { KitAllowance, Stage1BagPicker, Stage1OrderSummary } from "./Stage1BagPicker";
 import { VariantFields } from "./VariantFields";
+import { GiftTracking, parseFulfillments } from "./GiftTracking";
 
 type HubState = {
   creator: {
@@ -52,7 +53,7 @@ type HubState = {
   };
   contracts: { id: string; kind: string; title: string; reference: string; status: string; signed_at: string | null }[];
   agreementSigned?: boolean;
-  orders: { id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; mode: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null; created_at: string; delivered_at?: string | null }[];
+  orders: { id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; tracking_url?: string | null; fulfillments_json?: unknown; mode: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null; created_at: string; delivered_at?: string | null }[];
   uploads: { id: string; stage?: string; kind: string; title: string; filename?: string; status: string; mime_type: string; created_at: string; review_note?: string | null; scaled_paid_ad?: boolean }[];
   catalog: CatalogProduct[];
   instagramEmbedUrl: string | null;
@@ -151,8 +152,31 @@ export function HubApp({ previewStep = null }: { previewStep?: PreviewStep | nul
         product_image: stage1Bag[0]?.productImage || null,
         shopify_order_ref: "PREVIEW",
         shopify_order_id: null,
-        status: "delivered",
-        tracking_number: null,
+        status: "shipped",
+        tracking_number: "1ZPREVIEW",
+        tracking_url: "https://www.ups.com/track?tracknum=1ZPREVIEW",
+        fulfillments_json: [
+          {
+            id: "preview_fulfillment_1",
+            status: "SUCCESS",
+            displayStatus: "IN_TRANSIT",
+            createdAt: new Date().toISOString(),
+            inTransitAt: new Date().toISOString(),
+            estimatedDeliveryAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+            deliveredAt: null,
+            tracking: [{ company: "UPS", number: "1ZPREVIEW", url: "https://www.ups.com/track?tracknum=1ZPREVIEW" }],
+          },
+          {
+            id: "preview_fulfillment_2",
+            status: "SUCCESS",
+            displayStatus: "CONFIRMED",
+            createdAt: new Date().toISOString(),
+            inTransitAt: null,
+            estimatedDeliveryAt: null,
+            deliveredAt: null,
+            tracking: [{ company: "UPS", number: "1ZPREVIEW2", url: "https://www.ups.com/track?tracknum=1ZPREVIEW2" }],
+          },
+        ],
         mode: "preview",
         variant_title: null,
         bag_json: null,
@@ -824,6 +848,7 @@ export function HubApp({ previewStep = null }: { previewStep?: PreviewStep | nul
                           <p className="mc-k">{stage1Order.shopify_order_ref ? `Order ${stage1Order.shopify_order_ref}` : "Order confirmed"}</p>
                           <p className="mc-title big">Your Stage 1 Creator Kit is confirmed.</p>
                           <p className="mc-meta"><span className={`dot${stage1Order.status === "delivered" ? " done" : ""}`} />{giftHubStatus(stage1Order.status, stage1Order.tracking_number)}</p>
+                          <GiftTracking orderRef={stage1Order.shopify_order_ref} status={stage1Order.status} fulfillments={parseFulfillments(stage1Order.fulfillments_json)} trackingNumber={stage1Order.tracking_number} trackingUrl={stage1Order.tracking_url} />
                           <p className="mc-meta plain">Placed {stage1Order.created_at ? new Date(stage1Order.created_at).toLocaleString() : ""}</p>
                           <ul className="order-lines">
                             {(parseStage1Bag(stage1Order.bag_json).length > 0 ? parseStage1Bag(stage1Order.bag_json) : [{ productId: stage1Order.id, productTitle: stage1Order.product_title, productImage: stage1Order.product_image, variantId: null, variantTitle: stage1Order.variant_title, variantOptions: {}, shopifyVariantId: null, rrpUsd: 0, quantity: 1 }]).map((item) => (
@@ -940,7 +965,12 @@ export function HubApp({ previewStep = null }: { previewStep?: PreviewStep | nul
                           <button type="button" className="btn s2" disabled={placing || !stage2Pick || !shippingReady()} onClick={() => placeOrder("s2")}>{placing ? "Confirming…" : "Confirm order"}</button>
                         </div>
                       ) : null}
-                      {stage2Order ? <p className="mc-meta plain" style={{ marginTop: 16 }}>Stage 2 · {giftLabel(stage2Order.product_title, stage2Order.variant_title)} · {giftHubStatus(stage2Order.status, stage2Order.tracking_number)}{stage2Order.shopify_order_ref ? ` · ${stage2Order.shopify_order_ref}` : ""}</p> : null}
+                      {stage2Order ? (
+                        <div style={{ marginTop: 16 }}>
+                          <p className="mc-meta plain">Stage 2 · {giftLabel(stage2Order.product_title, stage2Order.variant_title)} · {giftHubStatus(stage2Order.status, stage2Order.tracking_number)}{stage2Order.shopify_order_ref ? ` · ${stage2Order.shopify_order_ref}` : ""}</p>
+                          <GiftTracking orderRef={stage2Order.shopify_order_ref} status={stage2Order.status} fulfillments={parseFulfillments(stage2Order.fulfillments_json)} trackingNumber={stage2Order.tracking_number} trackingUrl={stage2Order.tracking_url} />
+                        </div>
+                      ) : null}
                     </div>
                 </article>
 

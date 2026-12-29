@@ -69,6 +69,63 @@ export function shopifyConfigured(): boolean {
   return isShopifyConfigured();
 }
 
+export const GIFT_FULFILLMENT_QUERY = `query GiftOrderFulfillment($id: ID!) {
+  order(id: $id) {
+    id
+    name
+    displayFulfillmentStatus
+    cancelledAt
+    fulfillments {
+      id
+      status
+      displayStatus
+      createdAt
+      inTransitAt
+      estimatedDeliveryAt
+      deliveredAt
+      trackingInfo {
+        company
+        number
+        url
+      }
+    }
+  }
+}`;
+
+export async function fetchGiftOrderFulfillment(orderId: string): Promise<{
+  displayFulfillmentStatus?: string | null;
+  cancelledAt?: string | null;
+  fulfillments?: {
+    id?: string | null;
+    status?: string | null;
+    displayStatus?: string | null;
+    createdAt?: string | null;
+    inTransitAt?: string | null;
+    estimatedDeliveryAt?: string | null;
+    deliveredAt?: string | null;
+    trackingInfo?: { company?: string | null; number?: string | null; url?: string | null }[] | null;
+  }[] | null;
+} | null> {
+  if (!shopifyConfigured() || !orderId) return null;
+  const data = await adminGraphql<{
+    order: {
+      displayFulfillmentStatus?: string | null;
+      cancelledAt?: string | null;
+      fulfillments?: {
+        id?: string | null;
+        status?: string | null;
+        displayStatus?: string | null;
+        createdAt?: string | null;
+        inTransitAt?: string | null;
+        estimatedDeliveryAt?: string | null;
+        deliveredAt?: string | null;
+        trackingInfo?: { company?: string | null; number?: string | null; url?: string | null }[] | null;
+      }[] | null;
+    } | null;
+  }>(GIFT_FULFILLMENT_QUERY, { id: orderId });
+  return data.order;
+}
+
 function shopDomain(): string {
   return shopifyStoreDomain().replace(/^https?:\/\//, "").replace(/\/$/, "");
 }

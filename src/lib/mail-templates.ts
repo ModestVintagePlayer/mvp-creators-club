@@ -332,6 +332,7 @@ export function kitDispatchedEmail(
   sports?: string | null,
   origin?: string | null,
   stage: "s1" | "s2" = "s1",
+  trackingUrl?: string | null,
 ) {
   const given = firstName(name);
   const piece = product.trim() || "your selected MVP piece";
@@ -347,13 +348,13 @@ export function kitDispatchedEmail(
       "Your Creator Kit is on its way",
       `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
        <p style="margin:0 0 14px;">Your ${stageLabel} Creator Kit, ${escapeHtml(piece)}, has been dispatched.</p>
-       <p style="margin:0 0 14px;">${escapeHtml(tracking)}</p>
+       <p style="margin:0 0 14px;">${escapeHtml(tracking)}${trackingUrl ? ` <a href="${escapeHtml(trackingUrl)}" style="color:${GREEN};">Track package</a>` : ""}</p>
        <p style="margin:0 0 14px;">${escapeHtml(windowCopy)} ${escapeHtml(FILE_TERMS)}</p>
        ${cta(hub, "Open your Creator Hub")}
        ${termsBlock(stage === "s2" ? "stage2" : "stage1")}`,
       origin,
     ),
-    text: `Hi ${given},\n\nYour ${stageLabel} Creator Kit, ${piece}, has been dispatched.\n${tracking}\n\n${windowCopy} ${FILE_TERMS}\n${hub}\n\n${termsText(stage === "s2" ? "stage2" : "stage1")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Hi ${given},\n\nYour ${stageLabel} Creator Kit, ${piece}, has been dispatched.\n${tracking}${trackingUrl ? `\n${trackingUrl}` : ""}\n\n${windowCopy} ${FILE_TERMS}\n${hub}\n\n${termsText(stage === "s2" ? "stage2" : "stage1")}\n\n${HALL_OF_FAME_URL}`,
   };
 }
 

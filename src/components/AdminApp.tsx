@@ -5,6 +5,7 @@ import { SPORT_NAMES, sportLabelList } from "@/lib/catalog";
 import { giftAwaitingAdmin, giftCanFulfil, giftStatusLabel, shopifyAdminOrderUrl } from "@/lib/gifts";
 import { bagItemQuantity, formatUsd, parseStage1Bag } from "@/lib/creator-bag";
 import { socialLinks } from "@/lib/socials";
+import { GiftTracking, parseFulfillments } from "./GiftTracking";
 
 type Creator = {
   id: string;
@@ -36,7 +37,7 @@ type Creator = {
   address_line: string | null;
   approved_at: string | null;
 };
-type Order = { id: string; creator_id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; created_at: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null };
+type Order = { id: string; creator_id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; tracking_url?: string | null; fulfillments_json?: unknown; created_at: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null };
 type Upload = { id: string; creator_id: string; kind: string; title: string; mime_type: string; status: string; created_at: string; scaled_paid_ad?: boolean; bonus_earned_at?: string | null };
 type Contract = { id: string; creator_id: string; kind: string; title: string; reference: string; status: string; signed_at: string | null; created_at: string };
 type Email = { id: string; template: string; recipient: string; subject: string; status: string; provider: string; created_at: string; body_html: string };
@@ -675,7 +676,7 @@ export function AdminApp() {
                     {orders.filter((o) => o.creator_id === current.id).map((o) => (
                       <div className="g-row" key={o.id}>
                         <div className="thumb">{o.product_image ? <img src={o.product_image} alt="" /> : null}</div>
-                        <div><div className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div><div className="m">{o.shopify_order_ref || "Awaiting Shopify order"} · {giftStatusLabel(o.status)}</div>{shopifyAdminOrderUrl(o.shopify_order_id) ? <a className="hd" href={shopifyAdminOrderUrl(o.shopify_order_id) || "#"} target="_blank" rel="noreferrer">Open in Shopify admin</a> : null}</div>
+                        <div><div className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div><div className="m">{o.shopify_order_ref || "Awaiting Shopify order"} · {giftStatusLabel(o.status)}</div><GiftTracking status={o.status} fulfillments={parseFulfillments(o.fulfillments_json)} trackingNumber={o.tracking_number} trackingUrl={o.tracking_url} />{shopifyAdminOrderUrl(o.shopify_order_id) ? <a className="hd" href={shopifyAdminOrderUrl(o.shopify_order_id) || "#"} target="_blank" rel="noreferrer">Open in Shopify admin</a> : null}</div>
                         {giftAwaitingAdmin(o.status) ? (
                           <div className="acts">
                             <button type="button" className="mini solid" onClick={() => act("approve_gift", o.id)}>Approve &amp; Create Shopify Gift Order</button>
@@ -734,7 +735,10 @@ export function AdminApp() {
                           )) : <div>{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div>}
                         </td>
                         <td style={{ whiteSpace: "pre-line" }}>{o.shipping_address || "—"}</td>
-                        <td>{giftStatusLabel(o.status)}{o.tracking_number ? ` · ${o.tracking_number}` : ""}</td>
+                        <td>
+                          {giftStatusLabel(o.status)}{o.tracking_number ? ` · ${o.tracking_number}` : ""}
+                          <GiftTracking status={o.status} fulfillments={parseFulfillments(o.fulfillments_json)} trackingNumber={o.tracking_number} trackingUrl={o.tracking_url} />
+                        </td>
                         <td>
                           <div className="acts">
                             {giftAwaitingAdmin(o.status) ? (
@@ -768,6 +772,7 @@ export function AdminApp() {
                         <div className="m" key={`${o.id}-${item.productId}-${item.variantId}`}>{item.productTitle} × {bagItemQuantity(item)} · ${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP</div>
                       ))}
                       {o.shipping_address ? <div className="m" style={{ whiteSpace: "pre-line" }}>{o.shipping_address}</div> : null}
+                      <GiftTracking orderRef={o.shopify_order_ref} status={o.status} fulfillments={parseFulfillments(o.fulfillments_json)} trackingNumber={o.tracking_number} trackingUrl={o.tracking_url} />
                       {shopifyAdminOrderUrl(o.shopify_order_id) ? <p><a href={shopifyAdminOrderUrl(o.shopify_order_id) || "#"} target="_blank" rel="noreferrer">Open in Shopify admin</a></p> : null}
                       {creator ? <SocialLinks creator={creator} /> : null}
                       <div className="acts">

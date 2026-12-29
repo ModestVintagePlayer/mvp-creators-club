@@ -128,7 +128,9 @@ export async function POST(request: Request) {
       return json({ ok: true, id: saved.id });
     } else if (action === "sync_orders") {
       const result = await syncShopifyOrders();
-      return json({ ok: true, ...result });
+      const { syncOpenGiftFulfillments } = await import("@/lib/gift-sync");
+      const gifts = await syncOpenGiftFulfillments(origin);
+      return json({ ok: true, ...result, giftOrdersScanned: gifts.scanned });
     } else if (action === "mark_paid") {
       const amount = Number(body?.amount);
       const paid = await markCreatorPaid({
