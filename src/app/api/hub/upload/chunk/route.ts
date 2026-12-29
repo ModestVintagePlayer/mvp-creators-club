@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     return bad("Please restart this upload.");
   }
 
-  let meta: { creatorId: string; byteSize: number };
+  let meta: { creatorId: string; byteSize: number; chunkSize?: number };
   try {
     meta = JSON.parse(await readFile(`${chunkDir(uploadId)}/meta.json`, "utf8")) as { creatorId: string; byteSize: number };
   } catch {
@@ -30,8 +30,12 @@ export async function POST(request: Request) {
   }
   if (meta.creatorId !== creator.id) return bad("Please restart this upload.", 403);
 
+  const chunkSize = Number(meta.chunkSize) || UPLOAD_CHUNK_BYTES;
+  const maxIndex = Math.max(0, Math.ceil(meta.byteSize / chunkSize) - 1);
+  if (index > maxIndex) return bad("That upload chunk is outside this file.", 413);
+  const expected = Math.min(chunkSize, meta.byteSize - index * chunkSize);
   const length = Number(request.headers.get("content-length") || 0);
-  if (!Number.isFinite(length) || length <= 0 || length > UPLOAD_CHUNK_BYTES + 1024) {
+  if (!Number.isFinite(length) || length <= 0 || length > expected) {
     return bad("That upload chunk is too large.", 413);
   }
   if (!request.body) return bad("Please retry this upload chunk.");
@@ -39,7 +43,12 @@ export async function POST(request: Request) {
   const destination = chunkPath(uploadId, index);
   const partial = `${destination}.part`;
   await pipeline(Readable.fromWeb(request.body as never), createWriteStream(partial));
-  const { rename } = await import("node:fs/promises");
+  const { rename, stat, unlink } = await import("node:fs/promises");
+  const written = await stat(partial);
+  if (written.size > expected) {
+    await unlink(partial).catch(() => undefined);
+    return bad("That upload chunk is too large.", 413);
+  }
   await rename(partial, destination);
   return json({ ok: true, index });
 }

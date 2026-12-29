@@ -2,10 +2,28 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { currentAdmin, currentCreator } from "@/lib/auth";
-import { uploadFilePath } from "@/lib/data-dir";
+import { uploadFilePath, uploadsDir } from "@/lib/data-dir";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { sqlOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+
+async function imageThumb(id: string, filePath: string): Promise<Buffer | null> {
+  try {
+    const sharp = (await import("sharp")).default;
+    const dir = path.join(uploadsDir(), "thumbs");
+    const thumbPath = path.join(dir, `${id}.webp`);
+    const cached = await readFile(thumbPath).catch(() => null);
+    if (cached) return cached;
+    const thumb = await sharp(filePath).rotate().resize(320, 320, { fit: "cover" }).webp({ quality: 72 }).toBuffer();
+    await mkdir(dir, { recursive: true });
+    await writeFile(thumbPath, thumb);
+    return thumb;
+  } catch {
+    return null;
+  }
+}
 
 function parseRange(header: string | null, size: number): { start: number; end: number } | null {
   if (!header || !header.startsWith("bytes=")) return null;
@@ -43,6 +61,17 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     "cache-control": "private, max-age=120",
     "accept-ranges": "bytes",
   };
+
+  const wantsThumb = new URL(request.url).searchParams.get("thumb") === "1" && row.mime_type.startsWith("image/");
+  if (wantsThumb && row.storage === "disk") {
+    const filePath = row.asset_path || uploadFilePath(id);
+    const thumb = await imageThumb(id, filePath);
+    if (thumb) {
+      return new Response(new Uint8Array(thumb), {
+        headers: { ...headers, "content-type": "image/webp", "content-length": String(thumb.byteLength) },
+      });
+    }
+  }
 
   if (row.storage === "disk") {
     const filePath = row.asset_path || uploadFilePath(id);

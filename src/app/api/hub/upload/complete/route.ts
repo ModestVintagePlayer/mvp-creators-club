@@ -9,7 +9,7 @@ import { sql, sqlOne } from "@/lib/db";
 import { sendAndLog } from "@/lib/email";
 import { assertSameOrigin, bad, json, publicOrigin } from "@/lib/http";
 import { contentUploadedEmail } from "@/lib/mail-templates";
-import { assertDiskSpace, chunkDir, chunkPath, ensureUploadDirs, removeChunkDir } from "@/lib/uploads";
+import { assertDiskSpace, chunkDir, chunkPath, claimCreatorUploadEmail, ensureUploadDirs, maxCreatorUploads, removeChunkDir } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   if (already) return json({ ok: true, id });
 
   const count = await sqlOne<{ count: string }>("select count(*)::text as count from content_uploads where creator_id = $1", [creator.id]);
-  if (Number(count?.count || 0) >= 24) return bad("Upload limit reached for this creator.");
+  if (Number(count?.count || 0) >= maxCreatorUploads()) return bad("This Hub has reached its upload limit. Please contact MVP if you need to add more.");
 
   try {
     await assertDiskSpace(meta.byteSize);
@@ -96,6 +96,7 @@ export async function POST(request: Request) {
   await removeChunkDir(id);
 
   const uploadCount = Number(count?.count || 0) + 1;
+  if (!(await claimCreatorUploadEmail(creator.id))) return json({ ok: true, id });
   const mail = contentUploadedEmail({
     name: creator.full_name,
     email: creator.email,
@@ -104,7 +105,7 @@ export async function POST(request: Request) {
     mimeType: meta.mimeType,
     kind: meta.kind === "video" ? "video" : "stills",
     uploadCount,
-    uploadLimit: 24,
+    uploadLimit: uploadCount,
     reviewUrl: `${publicOrigin(request)}/admin?tab=content`,
     instagram: creator.instagram,
     tiktok: creator.tiktok,

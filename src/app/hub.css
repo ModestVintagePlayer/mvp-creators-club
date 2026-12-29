@@ -418,6 +418,17 @@ footer{padding:36px 0;text-align:center;font-size:12px;letter-spacing:.18em;text
 .upload-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-top:8px}
 .upload-tile{appearance:none;border:1px solid var(--line);background:var(--cream);padding:0;text-align:left;cursor:pointer;min-height:44px}
 .upload-tile img,.upload-video{width:100%;height:140px;object-fit:cover;background:var(--stone);display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.upload-add{display:flex;align-items:center;justify-content:center;min-height:140px;font-size:42px;color:var(--green)}
+.content-submit.is-over{outline:1px dashed var(--green);outline-offset:6px}
+.content-ideas{margin:16px 0 4px}
+.content-ideas-title{margin:0 0 8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
+.content-idea-row{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+.content-idea{flex:none;min-height:44px;padding:8px 12px;border:1px solid var(--line);background:var(--cream);color:var(--green);font:inherit;font-size:14px;cursor:pointer}
+.content-idea.is-on{border-color:var(--green);background:var(--stone)}
+.content-idea-prompt{margin:8px 0 0;color:var(--muted);font-size:14.5px}
+@media (min-width:901px){
+  .content-idea-row{flex-wrap:wrap;overflow:visible}
+}
 .upload-status,.upload-note{display:block;padding:8px 10px 0;font-size:13px;color:var(--green)}
 .upload-status{padding-bottom:10px}
 .upload-note{padding-bottom:10px;color:var(--muted)}

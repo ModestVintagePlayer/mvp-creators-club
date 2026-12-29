@@ -13,9 +13,9 @@ const SERIF = "'Cormorant Garamond',Georgia,'Times New Roman',serif";
 const SANS = "Jost,'Helvetica Neue',Arial,sans-serif";
 
 const STAGE1_TERMS =
-  "Stage 1: the Creator Kit may include any mix of eligible items totalling US$250 RRP or under. Within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
+  "Stage 1: the Creator Kit may include any mix of eligible items totalling US$250 RRP or under. Within 45 days of delivery, upload at least 5 unique stills of the product in use, plus one video of at least 30 seconds featuring the kit, such as an unboxing, first use or any of the content ideas in the Creator Hub. You're welcome to share as much more as you like.";
 const STAGE2_TERMS =
-  "Stage 2: Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items, including Golf Bags and Punching Bags. Within 45 days of delivery, upload 5 unique images, publish 1 tagged social post, and upload 1 clean video of at least 30 seconds.";
+  "Stage 2: Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items, including Golf Bags and Punching Bags. Within 45 days of delivery, upload at least 5 unique images, publish 1 tagged social post, and upload one video of at least 30 seconds featuring the kit, such as an unboxing, first use or any of the content ideas in the Creator Hub. You're welcome to share as much more as you like.";
 const PAID_PARTNERSHIP_LINE =
   "Our top creators may be invited into a paid partnership with MVP through the Paid Ambassador Program, with 3–6 month paid contracts for content creation.";
 const FILE_TERMS = "Files must be clean, with no baked-in text or copyrighted music overlays.";
@@ -494,18 +494,17 @@ export function contentUploadedEmail(input: {
   youtube?: string | null;
 }) {
   const socials = { instagram: input.instagram, tiktok: input.tiktok, youtube: input.youtube };
-  const progress = `${input.uploadCount} of ${input.uploadLimit} uploads`;
+  const total = `${input.uploadCount} file${input.uploadCount === 1 ? "" : "s"} submitted`;
   return {
     subject: `New content uploaded · ${input.name}`,
     html: wrap(
       "New creator content to review",
-      `<p style="margin:0 0 14px;">${escapeHtml(input.name)} (${escapeHtml(input.email)}) uploaded ${escapeHtml(input.kind)} for ${escapeHtml(input.stage)}.</p>
+      `<p style="margin:0 0 14px;">${escapeHtml(input.name)} (${escapeHtml(input.email)}) has submitted new content for ${escapeHtml(input.stage)}.</p>
        <p style="margin:0 0 14px;">Social: ${socialLinksHtml(socials)}</p>
-       <p style="margin:0 0 14px;">File: ${escapeHtml(input.filename)} · ${escapeHtml(input.mimeType)}</p>
-       <p style="margin:0 0 14px;">Upload progress: ${escapeHtml(progress)}</p>
+       <p style="margin:0 0 14px;">${escapeHtml(total)}.</p>
        ${cta(input.reviewUrl, "Open the Content Library")}`,
       input.reviewUrl,
     ),
-    text: `${input.name} (${input.email}) uploaded ${input.kind} for ${input.stage}.\n${socialLinksText(socials)}\nFile: ${input.filename} · ${input.mimeType}\nUpload progress: ${progress}\n${input.reviewUrl}`,
+    text: `${input.name} (${input.email}) has submitted new content for ${input.stage}.\n${socialLinksText(socials)}\n${total}.\n${input.reviewUrl}`,
   };
 }
