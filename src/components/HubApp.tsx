@@ -188,7 +188,7 @@ export function HubApp() {
 
   async function afterSigned() {
     setJustSigned(true);
-    setNotice("Agreement signed.");
+    setNotice("");
     window.scrollTo({ top: 0, behavior: "smooth" });
     await refresh();
   }
@@ -199,7 +199,7 @@ export function HubApp() {
 
   async function placeOrder(stage: "s1" | "s2") {
     if (!shippingReady()) {
-      setNotice("Please complete the shipping details before placing the order.");
+      setNotice("Please complete the shipping details before confirming the order.");
       return;
     }
     if (stage === "s1") {
@@ -219,21 +219,26 @@ export function HubApp() {
         return;
       }
       setPlacing(true);
-      const response = await fetch("/api/hub/order", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          stage,
-          ...shipping,
-          country: hub?.creator.country,
-          items: stage1Bag.map((item) => ({ productId: item.productId, variantId: item.variantId || "", quantity: bagItemQuantity(item) })),
-        }),
-      });
-      const data = await response.json();
-      setPlacing(false);
-      setNotice(response.ok ? (data.message || "Order confirmed.") : data.error);
-      if (response.ok) setCheckoutStep(1);
-      await refresh();
+      try {
+        const response = await fetch("/api/hub/order", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            stage,
+            ...shipping,
+            country: hub?.creator.country,
+            items: stage1Bag.map((item) => ({ productId: item.productId, variantId: item.variantId || "", quantity: bagItemQuantity(item) })),
+          }),
+        });
+        const data = await response.json().catch(() => ({} as { error?: string; message?: string }));
+        setNotice(response.ok ? (data.message || "Order confirmed.") : data.error || "The order could not be confirmed.");
+        if (response.ok) setCheckoutStep(1);
+        await refresh();
+      } catch {
+        setNotice("The order could not be confirmed. Check your connection and try again.");
+      } finally {
+        setPlacing(false);
+      }
       return;
     }
     const product = hub?.catalog.find((item) => item.id === stage2Pick);
@@ -334,8 +339,8 @@ export function HubApp() {
   const stage1Signed = stage1Contract?.status === "signed" || Boolean(hub?.agreementSigned);
   const orderPlaced = Boolean(stage1Order);
   const onboardingAgreement = Boolean(hub && hub.creator.stage === "s1" && !stage1Signed);
-  const onboardingWelcome = Boolean(hub && stage1Signed && !stage1Order && justSigned && !kitOpen);
-  const onboardingPack = Boolean(hub && stage1Signed && !stage1Order && !onboardingWelcome);
+  const onboardingWelcome = Boolean(hub && hub.creator.stage === "s1" && stage1Signed && !stage1Order && justSigned && !kitOpen);
+  const onboardingPack = Boolean(hub && hub.creator.stage === "s1" && stage1Signed && !stage1Order && !onboardingWelcome);
   const paidPartnershipLine = "Our top creators may be invited into a paid partnership with MVP through the Paid Ambassador Program, with 3–6 month paid contracts for content creation.";
   const nextStepFirst = Boolean(hub && (!stage1Order || openContract));
   const regionOptions = regionsForCountry(hub?.creator.country || "US");
@@ -395,23 +400,23 @@ export function HubApp() {
           <section className="onboard">
             <div className="wrap">
               <ol className="onboard-steps" aria-label="Onboarding progress">
-                <li className="done">Welcome</li>
-                <li className="current">Partnership</li>
+                <li className="done">Accepted</li>
+                <li className="current">Agreement</li>
                 <li>Creator Kit</li>
               </ol>
               <p className="eyebrow">MVP Creator Partner</p>
               <h1>Welcome, {hub.creator.full_name}.</h1>
-              <p className="onboard-lead">You have been accepted. Review the Partnership Agreement, then select the Creator Kit you will create content with.</p>
-              <ul className="onboard-summary">
-                <li>Accept the Partnership Agreement before selecting your Creator Kit.</li>
-                <li>The Stage 1 Creator Kit is any mix of eligible items within the kit allowance.</li>
-                <li>Within 45 days of delivery, upload 5 stills and 1 video of at least 30 seconds.</li>
-                <li>Your 10% follower code and 15% commission unlock after you accept.</li>
-              </ul>
+              <p className="onboard-lead">You have been accepted. Review the Partnership Agreement, then choose your Creator Kit.</p>
+              <dl className="onboard-summary">
+                <div><dt>Your kit</dt><dd>Choose a Creator Kit after you sign. Kit allowance up to US$250.</dd></div>
+                <div><dt>Your content</dt><dd>Within 45 days of delivery, upload 5 stills and 1 video of at least 30 seconds.</dd></div>
+                <div><dt>Your earnings</dt><dd>Your 10% follower code and 15% commission unlock after you sign.</dd></div>
+              </dl>
               {stage1Contract ? (
                 <CreatorAgreementPanel
                   contractId={stage1Contract.id}
                   title={stage1Contract.title}
+                  kind={stage1Contract.kind}
                   defaultName={hub.creator.full_name}
                   onSigned={afterSigned}
                 />
@@ -426,43 +431,40 @@ export function HubApp() {
           <section className="onboard">
             <div className="wrap partner-welcome">
               <ol className="onboard-steps" aria-label="Onboarding progress">
-                <li className="current">Welcome</li>
-                <li className="done">Partnership</li>
+                <li className="done">Accepted</li>
+                <li className="done">Agreement</li>
                 <li>Creator Kit</li>
               </ol>
-              <p className="onboard-confirm" role="status">Partnership Agreement signed.</p>
-              <p className="eyebrow">MVP Creator Partner</p>
-              <h1>Welcome to the partnership.</h1>
-              <p className="onboard-lead">Your follower code is ready. Share it when you choose. You earn 15% commission on qualifying orders.</p>
-              <div className="partner-code">
-                <p className="mc-k">10% follower code</p>
-                <p className="code-value">{hub.creator.discount_code || "Preparing your code"}</p>
-                {hub.creator.discount_code ? <button type="button" className="btn outline" onClick={() => copyValue("code", hub.creator.discount_code || "")}>{copied === "code" ? "Copied" : "Copy code"}</button> : null}
-                <p className="partner-link">{hub.creator.referral_link || "Your referral link appears with your code."}</p>
-                {hub.creator.referral_link ? <button type="button" className="btn outline" onClick={() => copyValue("link", hub.creator.referral_link || "")}>{copied === "link" ? "Copied" : "Copy link"}</button> : null}
-                <p>You earn 15% commission on the net product subtotal of orders placed with your code.</p>
-              </div>
-              <p className="hub-partner-note">{paidPartnershipLine} Any invitation is invite-only and at MVP&apos;s discretion.</p>
-              <button type="button" className="btn" onClick={() => { setKitOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Choose your Creator Kit</button>
+              <article className="welcome-card">
+                <p className="eyebrow">MVP Creator Partner</p>
+                <h1>Welcome to the partnership.</h1>
+                <p className="onboard-lead">Your 10% follower code is ready. You earn 15% commission on the net product subtotal of orders placed with it.</p>
+                <div className="welcome-code-row">
+                  <p className="code-value">{hub.creator.discount_code || "Preparing your code"}</p>
+                  {hub.creator.discount_code ? <button type="button" className="copy-inline" onClick={() => copyValue("code", hub.creator.discount_code || "")}>{copied === "code" ? "Copied" : "Copy"}</button> : null}
+                </div>
+                <div className="welcome-code-row">
+                  <p className="partner-link">{hub.creator.referral_link || "Your referral link appears with your code."}</p>
+                  {hub.creator.referral_link ? <button type="button" className="copy-inline" onClick={() => copyValue("link", hub.creator.referral_link || "")}>{copied === "link" ? "Copied" : "Copy"}</button> : null}
+                </div>
+                <p className="hub-partner-note">{paidPartnershipLine}</p>
+                <button type="button" className="btn" onClick={() => { setKitOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Choose your Creator Kit</button>
+              </article>
             </div>
           </section>
         ) : null}
 
         {hub && onboardingPack ? (
-          <section className="onboard">
+          <section className="onboard onboard-kit">
             <div className="wrap">
               <ol className="onboard-steps" aria-label="Onboarding progress">
-                <li className="done">Welcome</li>
-                <li className="done">Partnership</li>
+                <li className="done">Accepted</li>
+                <li className="done">Agreement</li>
                 <li className="current">Creator Kit</li>
               </ol>
-              <h1>Select your Creator Kit.</h1>
+              <h1>Choose your Creator Kit.</h1>
               <p className="onboard-lead">Choose the pieces you will create content with.</p>
-              <div className="partner-code">
-                <p className="mc-k">Your 10% follower code</p>
-                <p>{hub.creator.discount_code || "Preparing your code"}</p>
-                {hub.creator.referral_link ? <p className="partner-link">{hub.creator.referral_link}</p> : null}
-              </div>
+              {stage1Declined ? <p className="onboard-note">Your last Creator Kit order was {stage1Declined.status === "cancelled" ? "cancelled" : "declined"}.</p> : null}
               <article className="mc mc-bag">
                 <div className="mc-body">
                   {checkoutStep === 1 ? (
@@ -480,7 +482,11 @@ export function HubApp() {
                         }}
                       />
                       <KitAllowance total={bagTotalUsd(stage1Bag)} />
-                      <button type="button" className="btn s2" disabled={stage1Bag.length === 0} onClick={() => setCheckoutStep(2)}>Continue to shipping</button>
+                      {hub.creator.discount_code ? (
+                        <p className="kit-code-line">Your code: {hub.creator.discount_code} · <button type="button" className="copy-inline" onClick={() => copyValue("code", hub.creator.discount_code || "")}>{copied === "code" ? "Copied" : "Copy"}</button></p>
+                      ) : null}
+                      <button type="button" className="btn s2" disabled={stage1Bag.length === 0} onClick={() => { setNotice(""); setCheckoutStep(2); }}>Continue to shipping</button>
+                      {notice && checkoutStep === 1 ? <p className="kit-alert" role="alert">{notice}</p> : null}
                     </>
                   ) : (
                     <div className="checkout-grid">
@@ -518,10 +524,10 @@ export function HubApp() {
                           }))}
                         />
                         <button type="button" className="btn s2 place-order" disabled={placing || stage1Bag.length === 0 || !shippingReady()} onClick={() => placeOrder("s1")}>{placing ? "Confirming…" : "Confirm order"}</button>
+                        {notice && checkoutStep === 2 ? <p className="kit-alert" role="alert">{notice}</p> : null}
                       </div>
                     </div>
                   )}
-                  {notice ? <p role="status">{notice}</p> : null}
                 </div>
               </article>
             </div>
@@ -536,7 +542,7 @@ export function HubApp() {
                 <h1>Welcome,<br /><em>{hub.creator.full_name.split(/\s+/)[0]}.</em></h1>
                 <p className="sub">You are an MVP Creator Partner. Upload your latest shoots or check your personal code and payouts.</p>
                 {hub.creator.stage === "s1" || hub.creator.stage === "s2" ? (
-                  <p className="hub-partner-note">{paidPartnershipLine} Any invitation is invite-only and at MVP&apos;s discretion.</p>
+                  <p className="hub-partner-note">{paidPartnershipLine}</p>
                 ) : null}
                 <p className="club-note">MVP Creators Club includes early access to new drops and limited small-batch releases, and eligibility for Quarterly Creator Spotlights. A one-off US$200 bonus applies only when a piece of content scales past US$1,000 in paid ad spend.</p>
               </div>
@@ -680,6 +686,7 @@ export function HubApp() {
                     <CreatorAgreementPanel
                       contractId={openContract.id}
                       title={openContract.title}
+                      kind={openContract.kind}
                       defaultName={hub.creator.full_name}
                       onSigned={afterSigned}
                     />
@@ -700,7 +707,7 @@ export function HubApp() {
                                 <span className="bag-chip-thumb">{item.productImage ? <img src={item.productImage} alt="" /> : null}</span>
                                 <span className="bag-chip-copy">
                                   <span className="bag-chip-title">{giftLabel(item.productTitle, item.variantTitle)} × {bagItemQuantity(item)}</span>
-                                  {item.rrpUsd ? <span className="bag-chip-price">${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP</span> : null}
+                                  {item.rrpUsd ? <span className="bag-chip-price">US${formatUsd(item.rrpUsd * bagItemQuantity(item))}</span> : null}
                                 </span>
                               </li>
                             ))}
@@ -862,7 +869,7 @@ export function HubApp() {
                 <ol>
                   <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Creator Kit and your code</h3><p>Select a Creator Kit, then upload 5 stills and 1 video within 45 days. A public post is not required. Your code gives followers 10% off, and you earn 15% commission.</p></li>
                   <li className={hub.creator.stage === "s2" ? "current" : ""}><span className="lvl">Stage 2</span><h3>A larger kit, by invitation</h3><p>If Stage 1 content is complete, MVP may invite you to Stage 2, which includes Golf Bags and Heavy Punching Bags. Stage 2 is invite-only and at MVP&apos;s discretion.</p></li>
-                  <li className={hub.creator.stage === "paid" ? "current" : ""}><span className="lvl">Stage 3</span><h3>Paid Ambassador Program</h3><p>{paidPartnershipLine} This is invite-only and at MVP&apos;s discretion.</p></li>
+                  <li className={hub.creator.stage === "paid" ? "current" : ""}><span className="lvl">Stage 3</span><h3>Paid Ambassador Program</h3><p>{paidPartnershipLine}</p></li>
                 </ol>
               </div>
             </section>

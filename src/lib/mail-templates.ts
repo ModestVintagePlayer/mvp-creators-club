@@ -180,9 +180,20 @@ function firstName(name: string): string {
 }
 
 function sportPhrase(sports?: string | null): string {
-  const value = sports?.trim();
-  if (!value) return "your sport";
-  return value.replace(/\s·\s/g, " and ");
+  const raw = (sports || "")
+    .split(/\s*(?:·|,|\/)\s*/)
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  const phrases = raw.flatMap((part) => {
+    if (part === "golf") return ["golf"];
+    if (part === "boxing" || part === "boxing & mma" || part === "boxing and mma") return ["boxing and MMA"];
+    if (part === "racquet" || part === "racquet sports") return ["racquet sports"];
+    return [];
+  });
+  if (phrases.length === 0) return "";
+  if (phrases.length === 1) return phrases[0];
+  if (phrases.length === 2) return `${phrases[0]} and ${phrases[1]}`;
+  return `${phrases.slice(0, -1).join(", ")}, and ${phrases[phrases.length - 1]}`;
 }
 
 export function applicationApprovedEmail(
@@ -193,25 +204,25 @@ export function applicationApprovedEmail(
   _discountCode?: string | null,
   _referralUrl?: string | null,
 ) {
-  const safe = escapeHtml(name);
   const given = firstName(name);
   const sport = sportPhrase(sports);
+  const chosen = sport
+    ? `We chose you for your content and the way you represent ${sport}.`
+    : "We chose you for your content and the way you create.";
+  const hubLink = `${hubOrigin(hubUrl)}/hub`;
   return {
     subject: `Welcome to the team, ${given} · MVP Creator Partner`,
     html: wrap(
       `Welcome to the team, ${escapeHtml(given)}.`,
-      `<p style="margin:0 0 14px;">Dear ${safe},</p>
-       <p style="margin:0 0 14px;">You have been accepted as an MVP Creator Partner. We chose you for your content and the way you represent ${escapeHtml(sport)}.</p>
-       <p style="margin:0 0 8px;">Next steps:</p>
-       <p style="margin:0 0 8px;">1. Accept your Partnership Agreement.</p>
-       <p style="margin:0 0 14px;">2. Select the Creator Kit you will create content with.</p>
-       <p style="margin:0 0 14px;">Your 10% follower code and 15% commission unlock after you accept the agreement.</p>
-       <p style="margin:0 0 14px;">${escapeHtml(PAID_PARTNERSHIP_LINE)} Any invitation is at MVP's discretion.</p>
-       <p style="margin:0 0 14px;">This private link works for 2 days. After that, you can request a new one at <a href="${escapeHtml(hubOrigin(hubUrl))}/hub" style="color:${GREEN};">${escapeHtml(hubOrigin(hubUrl))}/hub</a>.</p>
-       ${cta(hubUrl, "Review your Partnership Agreement")}`,
+      `<p style="margin:0 0 14px;">We're pleased to accept you as an MVP Creator Partner. ${escapeHtml(chosen)}</p>
+       <p style="margin:0 0 8px;">1. Review and sign your Partnership Agreement.</p>
+       <p style="margin:0 0 8px;">2. Choose your Creator Kit.</p>
+       ${cta(hubUrl, "Review your agreement")}
+       <p style="margin:0 0 14px;">${escapeHtml(PAID_PARTNERSHIP_LINE)}</p>
+       <p style="margin:18px 0 0;font-size:13px;line-height:1.5;color:${MUTED};">This private link works for 2 days. After that, you can request a new one from the <a href="${escapeHtml(hubLink)}" style="color:${GREEN};">Creator Hub</a>.</p>`,
       hubUrl,
     ),
-    text: `Welcome to the team, ${given}.\n\nDear ${name},\n\nYou have been accepted as an MVP Creator Partner. We chose you for your content and the way you represent ${sport}.\n\nNext steps:\n1. Accept your Partnership Agreement.\n2. Select the Creator Kit you will create content with.\n\nYour 10% follower code and 15% commission unlock after you accept the agreement.\n\n${PAID_PARTNERSHIP_LINE} Any invitation is at MVP's discretion.\n\nThis private link works for 2 days. After that, you can request a new one at ${hubOrigin(hubUrl)}/hub.\n\n${hubUrl}`,
+    text: `Welcome to the team, ${given}.\n\nWe're pleased to accept you as an MVP Creator Partner. ${chosen}\n\n1. Review and sign your Partnership Agreement.\n2. Choose your Creator Kit.\n\n${hubUrl}\n\n${PAID_PARTNERSHIP_LINE}\n\nThis private link works for 2 days. After that, you can request a new one from the Creator Hub.`,
   };
 }
 
@@ -223,19 +234,49 @@ function hubOrigin(hubUrl: string): string {
   }
 }
 
-export function agreementSignedEmail(name: string, hubUrl: string, agreementHtml: string) {
+function agreementEmailInner(html: string): string {
+  const main = html.match(/<main[^>]*>([\s\S]*)<\/main>/i)?.[1] || html;
+  return main
+    .replace(/<p class="eyebrow">[\s\S]*?<\/p>/i, "")
+    .replace(/<!DOCTYPE[\s\S]*?<body[^>]*>/i, "")
+    .replace(/<\/body>[\s\S]*$/i, "")
+    .trim();
+}
+
+function agreementEmailText(html: string): string {
+  return agreementEmailInner(html)
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<\/(p|h1|h2|li)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function agreementSignedEmail(
+  name: string,
+  hubUrl: string,
+  agreementHtml: string,
+  title: string,
+  kind: "stage1" | "stage2" | "paid" = "stage1",
+) {
   const safe = escapeHtml(name);
+  const inner = agreementEmailInner(agreementHtml);
+  const next = kind === "stage1" ? " Open your Creator Hub to choose your Creator Kit." : " Open your Creator Hub to continue.";
   return {
-    subject: "Partnership Agreement signed · MVP Creators Club",
+    subject: `${title} signed · MVP Creators Club`,
     html: wrap(
-      "Partnership Agreement signed",
+      `${escapeHtml(title)} signed`,
       `<p style="margin:0 0 14px;">Dear ${safe},</p>
-       <p style="margin:0 0 14px;">Your MVP Creator Partnership Agreement is signed. The full signed agreement is included below. Open your Creator Hub to select your Creator Kit.</p>
+       <p style="margin:0 0 14px;">Your ${escapeHtml(title)} is signed.${next}</p>
        ${cta(hubUrl, "Open your Creator Hub")}
-       <div style="margin-top:24px;padding-top:16px;border-top:1px solid ${LINE};">${agreementHtml}</div>`,
+       <div style="margin-top:24px;padding-top:16px;border-top:1px solid ${LINE};">
+         <style>h1,h2{font-family:${SERIF};font-weight:500;color:${GREEN};font-size:20px;line-height:1.25;margin:18px 0 8px}p{font-size:15px;line-height:1.55;margin:0 0 10px}</style>
+         ${inner}
+       </div>`,
       hubUrl,
     ),
-    text: `Dear ${name},\n\nYour MVP Creator Partnership Agreement is signed. Open your Creator Hub to select your Creator Kit.\n${hubUrl}\n\nThe signed agreement is included in the HTML version of this email.`,
+    text: `Dear ${name},\n\nYour ${title} is signed.${next}\n${hubUrl}\n\n${agreementEmailText(agreementHtml)}`,
   };
 }
 

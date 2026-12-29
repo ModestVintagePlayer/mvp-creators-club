@@ -97,7 +97,7 @@ async function refreshUnsignedContract(contractId: string, creator: CreatorRow, 
 export async function sendAcceptanceEmail(creator: CreatorRow, origin: string): Promise<{ status: string }> {
   const token = await issueMagicLink(creator.id);
   const hubUrl = `${origin}/hub/enter?token=${encodeURIComponent(token)}`;
-  const mail = applicationApprovedEmail(creator.full_name, hubUrl, sportLabelList(creator.sports || []));
+  const mail = applicationApprovedEmail(creator.full_name, hubUrl, (creator.sports || []).join(" · "));
   return sendAndLog({ template: "application_approved", to: creator.email, creatorId: creator.id, ...mail });
 }
 
@@ -143,8 +143,14 @@ export async function resendAcceptanceEmail(creatorId: string, origin: string): 
   return { emailSent: sent.status === "sent" || sent.status === "logged", email: creator.email };
 }
 
-export async function sendSignedAgreementEmail(creator: CreatorRow, origin: string, html: string): Promise<void> {
-  const mail = agreementSignedEmail(creator.full_name, `${origin}/hub`, html);
+export async function sendSignedAgreementEmail(
+  creator: CreatorRow,
+  origin: string,
+  html: string,
+  title: string,
+  kind: "stage1" | "stage2" | "paid",
+): Promise<void> {
+  const mail = agreementSignedEmail(creator.full_name, `${origin}/hub`, html, title, kind);
   await sendAndLog({ template: "agreement_signed", to: creator.email, creatorId: creator.id, ...mail });
 }
 

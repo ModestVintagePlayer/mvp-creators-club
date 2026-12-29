@@ -1,5 +1,6 @@
 import { currentAdmin, currentCreator } from "@/lib/auth";
-import { AGREEMENT_CONSENT, TEST_CREATOR_EMAIL, agreementHtml } from "@/lib/agreements";
+import { agreementConsent, agreementTitle } from "@/lib/agreement-consent";
+import { TEST_CREATOR_EMAIL, agreementHtml } from "@/lib/agreements";
 import { sportLabelList } from "@/lib/catalog";
 import { sql, sqlOne } from "@/lib/db";
 import { assertSameOrigin, bad, cleanText, clientIp, json, publicOrigin } from "@/lib/http";
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
     signedName,
     signedAt,
     signedIp: ip,
-    consentText: AGREEMENT_CONSENT,
+    consentText: agreementConsent(contract.kind, agreementTitle(contract.kind)),
   });
 
   const updated = await sqlOne<{ id: string }>(
@@ -67,6 +68,6 @@ export async function POST(request: Request) {
   );
   if (!updated) return bad("This agreement is already signed.");
 
-  await sendSignedAgreementEmail(creator, publicOrigin(request), html).catch(() => undefined);
+  await sendSignedAgreementEmail(creator, publicOrigin(request), html, agreementTitle(contract.kind), contract.kind).catch(() => undefined);
   return json({ ok: true });
 }

@@ -257,7 +257,7 @@ export function AdminApp() {
     const signed = contracts.some((contract) => contract.creator_id === creator.id && contract.kind === "stage1" && contract.status === "signed");
     if (!signed) return "Awaiting agreement";
     const ordered = orders.some((order) => order.creator_id === creator.id && order.stage === "s1" && order.status !== "declined" && order.status !== "cancelled");
-    return ordered ? "Pack ordered" : "Agreement signed, choosing pack";
+    return ordered ? "Kit ordered" : "Agreement signed, choosing kit";
   }
 
   async function acceptCreator(creator: Creator) {

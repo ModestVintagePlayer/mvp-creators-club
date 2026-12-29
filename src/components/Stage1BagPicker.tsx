@@ -32,6 +32,7 @@ export function KitAllowance({ total }: { total: number }) {
     <div className={`kit-allowance${near ? " is-near" : ""}${reached ? " is-full" : ""}`}>
       <p>Kit allowance up to US$250</p>
       <div className="kit-allowance-track" aria-hidden="true"><span style={{ width: `${used}%` }} /></div>
+      {near && !reached ? <p className="kit-allowance-limit">US${formatUsd(Math.max(0, STAGE1_BAG_LIMIT_USD - total))} remaining</p> : null}
       {reached ? <p className="kit-allowance-limit">Kit allowance reached</p> : null}
     </div>
   );
@@ -64,7 +65,7 @@ export function Stage1BagSummary({
                   {giftLabel(item.productTitle, item.variantTitle)}
                   {bagItemQuantity(item) > 1 ? ` × ${bagItemQuantity(item)}` : ""}
                 </span>
-                <span className="bag-chip-price">${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP</span>
+                <span className="bag-chip-price">US${formatUsd(item.rrpUsd * bagItemQuantity(item))}</span>
               </span>
               {onRemove ? (
                 <button type="button" className="bag-chip-remove" aria-label={`Remove ${item.productTitle}`} onClick={() => onRemove(bagItemKey(item))}>
@@ -106,7 +107,7 @@ export function Stage1OrderSummary({
                 <span className="bag-chip-title">{giftLabel(item.productTitle, item.variantTitle)}</span>
                 <span className="bag-chip-price">
                   {bagItemQuantity(item) > 1 ? `Qty ${bagItemQuantity(item)} · ` : ""}
-                  ${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP
+                  US${formatUsd(item.rrpUsd * bagItemQuantity(item))}
                 </span>
               </span>
               {onRemove ? (
@@ -273,7 +274,7 @@ export function Stage1BagPicker({
                   {product.image ? <img src={product.image} alt={product.title} /> : null}
                 </div>
                 <p className="bag-card-title">{product.title}</p>
-                <p className="bag-card-price">{rrp !== null ? `$${formatUsd(rrp)} USD RRP` : "USD RRP unavailable"}</p>
+                <p className="bag-card-price">{rrp !== null ? `US$${formatUsd(rrp)}` : "Price unavailable"}</p>
                 <div className="bag-card-variant">
                   {needsChoice ? (
                     <VariantFields

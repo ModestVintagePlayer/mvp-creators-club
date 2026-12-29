@@ -1,20 +1,15 @@
+import { agreementConsent, agreementTitle, type AgreementKind } from "./agreement-consent";
 import { escapeHtml } from "./http";
 
-export type AgreementKind = "stage1" | "stage2" | "paid";
+export type { AgreementKind };
+export { agreementTitle };
 
-export const AGREEMENT_CONSENT =
-  "I have read and agree to the MVP Creator Partnership Agreement and Terms & Conditions, and I understand this is a legally binding agreement and that my typed name is my electronic signature.";
+export const AGREEMENT_CONSENT = agreementConsent("stage1");
 
 export const TEST_CREATOR_EMAIL = "josh+test@themvp.co.nz";
 
 export const PAID_PARTNERSHIP_LINE =
   "Our top creators may be invited into a paid partnership with MVP through the Paid Ambassador Program, with 3–6 month paid contracts for content creation.";
-
-export function agreementTitle(kind: AgreementKind): string {
-  if (kind === "stage1") return "MVP Creator Partnership Agreement";
-  if (kind === "stage2") return "Stage 2 Creator Kit Addendum";
-  return "Paid Ambassador Program Agreement — 3–6 Months";
-}
 
 export function readableAgreementDate(value: string | null | undefined): string {
   if (!value) return "";
@@ -52,12 +47,12 @@ export function agreementHtml(input: {
   const signedDate = escapeHtml(readableAgreementDate(input.signedAt));
   const signed = input.signedName
     ? `<p><strong>Signed electronically by</strong> ${escapeHtml(input.signedName)} on ${signedDate}${input.signedIp ? ` · IP ${escapeHtml(input.signedIp)}` : ""}.</p>
-       <p>${escapeHtml(input.consentText || AGREEMENT_CONSENT)}</p>`
+       <p>${escapeHtml(input.consentText || agreementConsent(input.kind))}</p>`
     : `<p><em>Awaiting electronic signature.</em></p>`;
 
   const stage1 = `
     <h2>Our partnership</h2>
-    <p>MVP provides the Creator Kit, a 15% share of sales through your code, and consideration for longer-term paid work. ${escapeHtml(PAID_PARTNERSHIP_LINE)} Any invitation is invite-only and at MVP's discretion. You provide original content under the licence below.</p>
+    <p>MVP provides the Creator Kit and a 15% share of sales through your code. ${escapeHtml(PAID_PARTNERSHIP_LINE)} Any invitation is at MVP's discretion. You provide original content under the licence below.</p>
     <p>This MVP Creator Partnership Agreement and Terms &amp; Conditions is between Modest Vintage Player Limited ("MVP") and ${name} (${email}).</p>
     <p>Sport(s): ${sports}. The Stage 1 Creator Kit is chosen in the Creator Hub after this agreement is signed.</p>
     <p>The Stage 1 Creator Kit may include any mix of eligible items totalling US$250 RRP or under. Mix-and-match is allowed across Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle, including more than one of the same piece.</p>
@@ -65,7 +60,7 @@ export function agreementHtml(input: {
     <p>The MVP Creators Club is an invite and application-reviewed program for genuine athletes and creators in the United States, Australia, and Canada. Submitting an application does not guarantee a place. Modest Vintage Player Limited approves or declines every application at its sole discretion.</p>
     <h2>Stage 1 deliverables</h2>
     <p>Within 45 days of receiving the Creator Kit, the creator will upload 5 unique stills of the product in use, plus either 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds. Files must be clean, with no baked-in text or copyrighted music overlays. A public social post is not required. Sharing the 10% follower code is optional and earns 15% commission on resulting orders.</p>
-    <h2>No resale or non-delivery</h2>
+    <h2>Resale and missed content</h2>
     <p>Creator Kit pieces are strictly for personal athletic and content use. They may not be resold, auctioned, or transferred. Failing to deliver Stage 1 content in good faith results in permanent removal from the MVP Creators Club and ineligibility for Stage 2 bags, 3–6 month paid contracts for content creation, or future drops.</p>
     <h2>Commercial terms</h2>
     <p>Followers receive 10% off with the creator's personal code. The creator earns 15% commission on the net product subtotal of orders placed with that code, excluding shipping and tax. Commissions are held for 30 days and paid monthly to the PayPal or Wise email saved in the Creator Hub. Self-referrals, coupon-aggregator posting, and paid search bidding on MVP brand terms are not permitted. There is no exclusivity and there are no product protection clauses.</p>
@@ -121,4 +116,24 @@ export function agreementHtml(input: {
   ${body}
   ${signed}
 </main></body></html>`;
+}
+
+export function agreementInnerHtml(html: string): string {
+  const main = html.match(/<main[^>]*>([\s\S]*)<\/main>/i)?.[1] || html;
+  return main
+    .replace(/<p class="eyebrow">[\s\S]*?<\/p>/i, "")
+    .replace(/<h1>[\s\S]*?<\/h1>/i, "")
+    .trim();
+}
+
+export function agreementPlainText(html: string): string {
+  return agreementInnerHtml(html)
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|h2|li)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

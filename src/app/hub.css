@@ -45,26 +45,45 @@ h1,h2,h3{font-family:var(--serif);font-weight:500;color:var(--green);margin:0;li
 .onboard{padding:28px 0 64px}
 .onboard h1{font-size:clamp(36px,5vw,56px);margin:0 0 12px}
 .onboard-lead{color:var(--muted);max-width:42ch;margin:0 0 18px}
-.onboard-steps{list-style:none;margin:0 0 22px;padding:0;display:flex;gap:10px;flex-wrap:wrap}
-.onboard-steps li{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);padding:8px 12px}
-.onboard-steps li.done{color:var(--green);border-color:var(--green)}
-.onboard-steps li.current{color:var(--cream);background:var(--green);border-color:var(--green)}
-.onboard-summary{margin:0 0 22px;padding:0 0 0 18px;color:var(--ink)}
-.onboard-summary li{margin:0 0 8px}
-.onboard-confirm{margin:0 0 16px;color:var(--green)}
+.onboard-steps{list-style:none;margin:0 0 22px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.onboard-steps li{border:0;border-top:1px solid var(--line);padding:8px 0 0;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);white-space:nowrap;background:none}
+.onboard-steps li.done,.onboard-steps li.current{color:var(--green);border-top-color:var(--green);background:none}
+.onboard-summary{margin:0 0 22px;display:grid;gap:12px}
+.onboard-summary div{display:grid;gap:2px}
+.onboard-summary dt{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
+.onboard-summary dd{margin:0;color:var(--ink)}
+.onboard-note{margin:0 0 14px;color:var(--muted)}
 .agreement-panel{display:grid;gap:14px}
 .agreement-panel h2{font-size:28px}
-.agreement-frame{width:100%;min-height:420px;border:1px solid var(--line);background:var(--cream)}
+.agreement-scroll{max-height:420px;overflow:auto;border:1px solid var(--line);background:var(--cream);padding:18px 18px 8px}
+.agreement-scroll h2{font-family:var(--serif);font-size:20px;font-weight:500;color:var(--green);margin:16px 0 6px}
+.agreement-scroll p{font-size:15px;line-height:1.55;margin:0 0 10px}
+.agreement-expand{display:none}
 .agreement-consent{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;line-height:1.45}
 .agreement-consent input{margin-top:4px;width:18px;height:18px;flex:none}
 .agreement-name{display:grid;gap:6px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .agreement-name input{min-height:48px;padding:10px 12px;border:1px solid var(--line2);background:var(--cream);font:inherit;color:var(--ink)}
-.agreement-error{margin:0;color:var(--green)}
+.agreement-error,.kit-alert{margin:8px 0 0;color:var(--green)}
 .agreement-panel .btn{justify-self:start}
+.welcome-card{border:1px solid var(--line);padding:28px 24px;display:grid;gap:14px;max-width:560px}
+.welcome-card h1{font-size:clamp(34px,5vw,48px)}
+.welcome-code-row{display:flex;align-items:center;gap:12px;min-width:0}
+.welcome-code-row .code-value{margin:0;font-family:var(--serif);font-size:32px;color:var(--green)}
+.welcome-code-row .partner-link{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.copy-inline{appearance:none;border:0;background:none;padding:0;color:var(--green);font:inherit;font-size:13px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;border-bottom:1px solid var(--gold);flex:none}
+.kit-code-line{margin:14px 0 0;color:var(--muted);font-size:14px}
 @media (max-width:900px){
   .onboard{padding:20px 0 48px}
-  .agreement-frame{min-height:360px}
-  .agreement-panel .btn{width:100%}
+  .agreement-scroll{max-height:220px;border:0;padding:0;overflow:hidden}
+  .agreement-scroll.is-open{max-height:none;overflow:visible}
+  .agreement-expand{display:inline;justify-self:start;border:0;background:none;padding:0;color:var(--green);font:inherit;border-bottom:1px solid var(--gold);cursor:pointer}
+  .agreement-panel .btn,.welcome-card .btn{width:100%}
+  .onboard-kit .mc-bag{border:0;padding:0;background:transparent}
+  .onboard-steps li{font-size:9px;letter-spacing:.04em}
+}
+@media (max-width:360px){
+  .onboard-steps{gap:6px}
+  .onboard-steps li{font-size:8.5px;letter-spacing:.02em}
 }
 .login-card form{text-align:left}
 .login-card label{display:block;font-size:11.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--green);margin:0 0 10px}
