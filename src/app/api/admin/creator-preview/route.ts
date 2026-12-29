@@ -3,7 +3,7 @@ import { agreementHtml, agreementTitle, TEST_CREATOR_EMAIL } from "@/lib/agreeme
 import { sportLabelList } from "@/lib/catalog";
 import { sqlOne } from "@/lib/db";
 import { referralLink } from "@/lib/discounts";
-import { bad, json } from "@/lib/http";
+import { bad, json, publicOrigin } from "@/lib/http";
 import { applicationApprovedEmail } from "@/lib/mail-templates";
 import { loadCatalog } from "@/lib/shopify";
 
@@ -22,6 +22,20 @@ const SAMPLE = {
   postcode: "90026",
   discount_code: "ALEX10",
 };
+
+function previewPublicOrigin(request: Request): string {
+  const origin = publicOrigin(request);
+  const production = process.env.NODE_ENV === "production" || process.env.RENDER === "true";
+  try {
+    const host = new URL(origin).hostname;
+    if (production && (host === "localhost" || host === "127.0.0.1")) {
+      return "https://creators.modestvintageplayer.com";
+    }
+  } catch {
+    if (production) return "https://creators.modestvintageplayer.com";
+  }
+  return origin;
+}
 
 export async function GET(request: Request) {
   if (!(await currentAdmin())) return bad("Admin sign-in required.", 401);
@@ -52,7 +66,7 @@ export async function GET(request: Request) {
     postcode: testCreator?.postcode || SAMPLE.postcode,
   };
 
-  const origin = new URL(request.url).origin;
+  const origin = previewPublicOrigin(request);
   const hubUrl = `${origin}/hub?preview=agreement`;
   const email = applicationApprovedEmail(creator.full_name, hubUrl, sportLabelList(creator.sports));
   const catalog = await loadCatalog();
