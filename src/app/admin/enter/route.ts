@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { clearCookie, consumeAdminMagicLink, createSession, destroySession, sessionCookie } from "@/lib/auth";
+import { clearCookie, consumeAdminMagicLink, createSession, currentAdmin, destroySession, sessionCookie } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,10 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const token = url.searchParams.get("token") || "";
   const email = token ? await consumeAdminMagicLink(token) : null;
-  if (!email) return redirectTo("/hub?error=link");
+  if (!email) {
+    if (await currentAdmin()) return redirectTo("/admin");
+    return redirectTo("/admin?expired=1");
+  }
 
   await destroySession("creator");
   const session = await createSession("admin");

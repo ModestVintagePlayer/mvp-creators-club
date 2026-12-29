@@ -159,7 +159,7 @@ export async function issueAdminMagicLink(email: string): Promise<string> {
   const normalized = email.trim().toLowerCase();
   if (!isAdminEmail(normalized)) throw new Error("Admin sign-in is limited to MVP admin emails.");
   const token = randomToken();
-  const expires = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+  const expires = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
   await sql(
     "insert into admin_magic_links (id, email, token_hash, expires_at) values ($1, $2, $3, $4)",
     [newId("amag"), normalized, sha256(token), expires],
@@ -170,15 +170,10 @@ export async function issueAdminMagicLink(email: string): Promise<string> {
 export async function consumeAdminMagicLink(token: string): Promise<string | null> {
   const row = await sqlOne<{ id: string; email: string }>(
     `select id, email from admin_magic_links
-     where token_hash = $1 and used_at is null and expires_at > now()`,
+     where token_hash = $1 and expires_at > now()`,
     [sha256(token)],
   );
-  if (!row) return null;
-  const claimed = await sqlOne<{ id: string }>(
-    "update admin_magic_links set used_at = now() where id = $1 and used_at is null returning id",
-    [row.id],
-  );
-  if (!claimed || !isAdminEmail(row.email)) return null;
+  if (!row || !isAdminEmail(row.email)) return null;
   return row.email.trim().toLowerCase();
 }
 

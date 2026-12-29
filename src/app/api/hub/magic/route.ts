@@ -29,7 +29,8 @@ export async function POST(request: Request) {
   const email = cleanText(body?.email, 180).toLowerCase();
   if (!isEmail(email)) return bad("Please enter a valid email address.");
 
-  const emailAllowed = await takeRateLimit(`magic:email:${email}`, 3, hour);
+  const emailLimit = isAdminEmail(email) ? 6 : 3;
+  const emailAllowed = await takeRateLimit(`magic:email:${email}`, emailLimit, hour);
   if (!emailAllowed) return bad(RATE_LIMITED, 429);
 
   if (!emailConfigured()) {
