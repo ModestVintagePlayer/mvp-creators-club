@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { agreementConsent, agreementSignLabel, type AgreementKind } from "@/lib/agreement-consent";
+import { hubFetch } from "@/lib/hub-guard";
 
 function agreementBody(html: string): string {
   const main = html.match(/<main[^>]*>([\s\S]*)<\/main>/i)?.[1] || html;
@@ -18,12 +19,14 @@ export function CreatorAgreementPanel({
   kind,
   defaultName,
   onSigned,
+  agreementHtml,
 }: {
   contractId: string;
   title: string;
   kind: string;
   defaultName: string;
   onSigned: () => Promise<void> | void;
+  agreementHtml?: string;
 }) {
   const agreementKind: AgreementKind = kind === "stage2" || kind === "paid" ? kind : "stage1";
   const consent = agreementConsent(agreementKind);
@@ -36,6 +39,11 @@ export function CreatorAgreementPanel({
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
+    if (agreementHtml) {
+      setBody(agreementBody(agreementHtml));
+      setLoadError("");
+      return;
+    }
     let cancelled = false;
     fetch(`/api/agreements/${contractId}`)
       .then(async (response) => {
@@ -51,7 +59,7 @@ export function CreatorAgreementPanel({
     return () => {
       cancelled = true;
     };
-  }, [contractId]);
+  }, [contractId, agreementHtml]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -66,7 +74,7 @@ export function CreatorAgreementPanel({
     setSubmitting(true);
     setError("");
     try {
-      const response = await fetch("/api/hub/sign", {
+      const response = await hubFetch("/api/hub/sign", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ contractId, signedName: signedName.trim(), accepted: true }),

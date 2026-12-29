@@ -337,6 +337,7 @@ export function AdminApp() {
             <span className="lbl">Admin · MVP Creators Club</span>
           </div>
           <nav className="head-links">
+            <a className="preview-entry" href="/hub?preview=email">Preview creator view</a>
             <a className="plain" href="/">Welcome Page</a>
             <a className="plain" href="/hub">Creator Hub</a>
           </nav>
