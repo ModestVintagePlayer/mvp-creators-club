@@ -18,6 +18,7 @@ import { bagFromLegacy, bagLabel, parseStage1Bag } from "./creator-bag";
 import { createGiftDraftOrder, GiftOrderIncompleteError, loadCatalog, resolveProduct } from "./shopify";
 import { giftLabel } from "./variants";
 import { ensureCreatorDiscount, referralLink } from "./discounts";
+import type { StoredFulfillment } from "./gift-fulfillment";
 
 export async function nextReference(): Promise<string> {
   const rows = await sql<{ reference: string }>("select reference from contracts");
@@ -354,16 +355,43 @@ export async function declineGiftOrder(orderId: string): Promise<void> {
   if (!updated) throw new Error("Only a pending or held gift order can be declined.");
 }
 
+function storedFulfillments(value: unknown): StoredFulfillment[] {
+  if (!value) return [];
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return Array.isArray(parsed) ? (parsed as StoredFulfillment[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(value) ? (value as StoredFulfillment[]) : [];
+}
+
 export async function markGiftDelivered(orderId: string, origin?: string): Promise<void> {
-  const order = await sqlOne<{ id: string; status: string }>("select id, status from gift_orders where id = $1", [orderId]);
+  const order = await sqlOne<{ id: string; status: string; fulfillments_json: unknown }>(
+    "select id, status, fulfillments_json from gift_orders where id = $1",
+    [orderId],
+  );
   if (!order) throw new Error("Gift order not found");
   if (order.status === "delivered") return;
   if (!giftCanFulfil(order.status)) {
     throw new Error("Approve this gift order before marking it delivered.");
   }
+  const deliveredAt = new Date().toISOString();
+  const fulfillments = storedFulfillments(order.fulfillments_json).map((item) => ({
+    ...item,
+    displayStatus: "DELIVERED",
+    deliveredAt: item.deliveredAt || deliveredAt,
+  }));
   const updated = await sqlOne<{ id: string }>(
-    "update gift_orders set status = 'delivered', delivered_at = now() where id = $1 and status <> 'delivered' returning id",
-    [orderId],
+    `update gift_orders
+     set status = 'delivered',
+         delivered_at = now(),
+         fulfillments_json = case when $2::jsonb is null then fulfillments_json else $2::jsonb end
+     where id = $1 and status <> 'delivered'
+     returning id`,
+    [orderId, fulfillments.length ? JSON.stringify(fulfillments) : null],
   );
   if (!updated) return;
   const { sendKitDeliveredEmail } = await import("./creator-mail");

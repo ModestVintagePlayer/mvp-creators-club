@@ -96,6 +96,24 @@ const manualRace = planGiftFulfillmentUpdate(
 assert.equal(manualRace.sendDispatchEmail, false);
 assert.equal(manualRace.deliver, false);
 
+const failed = planGiftFulfillmentUpdate(placed, {
+  displayFulfillmentStatus: "IN_PROGRESS",
+  fulfillments: [
+    {
+      id: "ok",
+      status: "SUCCESS",
+      displayStatus: "IN_TRANSIT",
+      createdAt: "2026-12-01T00:00:00Z",
+      trackingInfo: [{ company: "UPS", number: "OK1", url: "https://www.ups.com/track?tracknum=OK1" }],
+    },
+    { id: "fail", status: "FAILURE", displayStatus: "FAILURE", trackingInfo: [{ company: "UPS", number: "FAIL", url: "https://example.com" }] },
+    { id: "err", status: "ERROR", displayStatus: "FAILURE", trackingInfo: [] },
+  ],
+});
+assert.equal(failed.fulfillments.length, 1);
+assert.equal(failed.trackingNumber, "OK1");
+assert.equal(failed.ship, true);
+
 const cancelled = planGiftFulfillmentUpdate(placed, { cancelledAt: "2026-12-03T00:00:00Z", fulfillments: [] });
 assert.equal(cancelled.cancel, true);
 assert.equal(cancelled.ship, false);

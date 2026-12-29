@@ -107,18 +107,28 @@ async function sendDispatchEmail(order: GiftSyncRow, fulfillments: StoredFulfill
     [order.creator_id],
   );
   if (!creator) return;
-  const tracking = fulfillments.flatMap((item) => item.tracking).find((entry) => entry.number || entry.url);
-  const trackingLine = tracking?.number
-    ? `Tracking: ${tracking.company ? `${tracking.company} ` : ""}${tracking.number}`
-    : "Tracking will follow from the warehouse.";
+  const seen = new Set<string>();
+  const trackingItems = fulfillments.flatMap((item) => item.tracking).flatMap((entry) => {
+    if (!entry.number && !entry.url) return [];
+    const key = `${entry.number || ""}|${entry.url || ""}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{
+      label: entry.number
+        ? `Tracking: ${entry.company ? `${entry.company} ` : ""}${entry.number}`
+        : "Tracking link",
+      url: entry.url,
+    }];
+  });
   const mail = kitDispatchedEmail(
     creator.full_name,
     giftLabel(order.product_title, order.variant_title),
-    trackingLine,
+    trackingItems[0]?.label || "Tracking will follow from the warehouse.",
     sportLabelList(creator.sports || []),
     origin,
     order.stage === "s2" ? "s2" : "s1",
-    tracking?.url || null,
+    trackingItems[0]?.url || null,
+    trackingItems.length ? trackingItems : undefined,
   );
   await sendAndLog({ template: "kit_dispatched", to: creator.email, creatorId: order.creator_id, ...mail });
 }

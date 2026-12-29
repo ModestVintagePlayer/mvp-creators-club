@@ -333,6 +333,7 @@ export function kitDispatchedEmail(
   origin?: string | null,
   stage: "s1" | "s2" = "s1",
   trackingUrl?: string | null,
+  trackingItems?: { label: string; url?: string | null }[],
 ) {
   const given = firstName(name);
   const piece = product.trim() || "your selected MVP piece";
@@ -342,19 +343,24 @@ export function kitDispatchedEmail(
     stage === "s2"
       ? "The 45-day content window begins when the kit is delivered. Stage 2 asks for at least 5 photos, 1 tagged social post, and at least one video of at least 30 seconds."
       : "The 45-day content window begins when the kit is delivered. Upload from your Creator Hub.";
+  const items = trackingItems?.length ? trackingItems : [{ label: tracking, url: trackingUrl || null }];
+  const trackingHtml = items
+    .map((item) => `<p style="margin:0 0 14px;">${escapeHtml(item.label)}${item.url ? ` <a href="${escapeHtml(item.url)}" style="color:${GREEN};">Track package</a>` : ""}</p>`)
+    .join("");
+  const trackingText = items.map((item) => `${item.label}${item.url ? `\n${item.url}` : ""}`).join("\n");
   return {
     subject: "Your Creator Kit is on its way",
     html: wrap(
       "Your Creator Kit is on its way",
       `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
        <p style="margin:0 0 14px;">Your ${stageLabel} Creator Kit, ${escapeHtml(piece)}, has been dispatched.</p>
-       <p style="margin:0 0 14px;">${escapeHtml(tracking)}${trackingUrl ? ` <a href="${escapeHtml(trackingUrl)}" style="color:${GREEN};">Track package</a>` : ""}</p>
+       ${trackingHtml}
        <p style="margin:0 0 14px;">${escapeHtml(windowCopy)} ${escapeHtml(FILE_TERMS)}</p>
        ${cta(hub, "Open your Creator Hub")}
        ${termsBlock(stage === "s2" ? "stage2" : "stage1")}`,
       origin,
     ),
-    text: `Hi ${given},\n\nYour ${stageLabel} Creator Kit, ${piece}, has been dispatched.\n${tracking}${trackingUrl ? `\n${trackingUrl}` : ""}\n\n${windowCopy} ${FILE_TERMS}\n${hub}\n\n${termsText(stage === "s2" ? "stage2" : "stage1")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Hi ${given},\n\nYour ${stageLabel} Creator Kit, ${piece}, has been dispatched.\n${trackingText}\n\n${windowCopy} ${FILE_TERMS}\n${hub}\n\n${termsText(stage === "s2" ? "stage2" : "stage1")}\n\n${HALL_OF_FAME_URL}`,
   };
 }
 

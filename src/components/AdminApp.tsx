@@ -5,7 +5,7 @@ import { SPORT_NAMES, sportLabelList } from "@/lib/catalog";
 import { giftAwaitingAdmin, giftCanFulfil, giftStatusLabel, shopifyAdminOrderUrl } from "@/lib/gifts";
 import { bagItemQuantity, formatUsd, parseStage1Bag } from "@/lib/creator-bag";
 import { socialLinks } from "@/lib/socials";
-import { GiftTracking, parseFulfillments } from "./GiftTracking";
+import { GiftTracking, giftTrackingVisible, parseFulfillments } from "./GiftTracking";
 
 type Creator = {
   id: string;
@@ -676,7 +676,7 @@ export function AdminApp() {
                     {orders.filter((o) => o.creator_id === current.id).map((o) => (
                       <div className="g-row" key={o.id}>
                         <div className="thumb">{o.product_image ? <img src={o.product_image} alt="" /> : null}</div>
-                        <div><div className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div><div className="m">{o.shopify_order_ref || "Awaiting Shopify order"} · {giftStatusLabel(o.status)}</div><GiftTracking status={o.status} fulfillments={parseFulfillments(o.fulfillments_json)} trackingNumber={o.tracking_number} trackingUrl={o.tracking_url} />{shopifyAdminOrderUrl(o.shopify_order_id) ? <a className="hd" href={shopifyAdminOrderUrl(o.shopify_order_id) || "#"} target="_blank" rel="noreferrer">Open in Shopify admin</a> : null}</div>
+                        <div><div className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div><div className="m">{o.shopify_order_ref || "Awaiting Shopify order"} · {giftStatusLabel(o.status)}</div>{giftTrackingVisible(o.status) ? <GiftTracking compact status={o.status} fulfillments={parseFulfillments(o.fulfillments_json)} trackingNumber={o.tracking_number} trackingUrl={o.tracking_url} /> : null}{shopifyAdminOrderUrl(o.shopify_order_id) ? <a className="hd" href={shopifyAdminOrderUrl(o.shopify_order_id) || "#"} target="_blank" rel="noreferrer">Open in Shopify admin</a> : null}</div>
                         {giftAwaitingAdmin(o.status) ? (
                           <div className="acts">
                             <button type="button" className="mini solid" onClick={() => act("approve_gift", o.id)}>Approve &amp; Create Shopify Gift Order</button>
@@ -736,8 +736,8 @@ export function AdminApp() {
                         </td>
                         <td style={{ whiteSpace: "pre-line" }}>{o.shipping_address || "—"}</td>
                         <td>
-                          {giftStatusLabel(o.status)}{o.tracking_number ? ` · ${o.tracking_number}` : ""}
-                          <GiftTracking status={o.status} fulfillments={parseFulfillments(o.fulfillments_json)} trackingNumber={o.tracking_number} trackingUrl={o.tracking_url} />
+                          {giftStatusLabel(o.status)}{!giftTrackingVisible(o.status) && o.tracking_number ? ` · ${o.tracking_number}` : ""}
+                          {giftTrackingVisible(o.status) ? <GiftTracking compact status={o.status} fulfillments={parseFulfillments(o.fulfillments_json)} trackingNumber={o.tracking_number} trackingUrl={o.tracking_url} /> : null}
                         </td>
                         <td>
                           <div className="acts">
@@ -767,12 +767,12 @@ export function AdminApp() {
                   return (
                     <article className={`mrow${giftAwaitingAdmin(o.status) ? " gift-pending" : ""}`} key={o.id}>
                       <div className="t">{o.shopify_order_ref || "Awaiting Shopify order"} · {o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div>
-                      <div className="m">{creator?.full_name} · {creator?.email} · {o.created_at ? new Date(o.created_at).toLocaleString() : ""} · {giftStatusLabel(o.status)}{o.tracking_number ? ` · ${o.tracking_number}` : ""}</div>
+                      <div className="m">{creator?.full_name} · {creator?.email} · {o.created_at ? new Date(o.created_at).toLocaleString() : ""} · {giftStatusLabel(o.status)}{!giftTrackingVisible(o.status) && o.tracking_number ? ` · ${o.tracking_number}` : ""}</div>
                       {parseStage1Bag(o.bag_json).map((item) => (
                         <div className="m" key={`${o.id}-${item.productId}-${item.variantId}`}>{item.productTitle} × {bagItemQuantity(item)} · ${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP</div>
                       ))}
                       {o.shipping_address ? <div className="m" style={{ whiteSpace: "pre-line" }}>{o.shipping_address}</div> : null}
-                      <GiftTracking orderRef={o.shopify_order_ref} status={o.status} fulfillments={parseFulfillments(o.fulfillments_json)} trackingNumber={o.tracking_number} trackingUrl={o.tracking_url} />
+                      {giftTrackingVisible(o.status) ? <GiftTracking compact status={o.status} fulfillments={parseFulfillments(o.fulfillments_json)} trackingNumber={o.tracking_number} trackingUrl={o.tracking_url} /> : null}
                       {shopifyAdminOrderUrl(o.shopify_order_id) ? <p><a href={shopifyAdminOrderUrl(o.shopify_order_id) || "#"} target="_blank" rel="noreferrer">Open in Shopify admin</a></p> : null}
                       {creator ? <SocialLinks creator={creator} /> : null}
                       <div className="acts">

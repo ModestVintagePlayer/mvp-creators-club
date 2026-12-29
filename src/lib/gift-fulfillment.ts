@@ -68,7 +68,10 @@ export function httpsTrackingUrl(value: string | null | undefined): string | nul
 
 export function activeFulfillments(input: ShopifyGiftOrderInput | null | undefined): StoredFulfillment[] {
   return (input?.fulfillments || [])
-    .filter((item) => (item.status || "").toUpperCase() !== "CANCELLED")
+    .filter((item) => {
+      const status = (item.status || "").toUpperCase();
+      return status !== "CANCELLED" && status !== "FAILURE" && status !== "ERROR";
+    })
     .map((item) => ({
       id: item.id || "",
       status: item.status || "",

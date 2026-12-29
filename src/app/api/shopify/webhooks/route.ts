@@ -54,7 +54,13 @@ export async function POST(request: Request) {
       await ingestRestOrder(payload);
     } else if (topic.startsWith("orders/") || payload.id || payload.admin_graphql_api_id) {
       await ingestRestOrder(payload);
-      if (topic.startsWith("orders/")) await syncGiftOrderFromWebhook(payload);
+      if (topic.startsWith("orders/")) {
+        try {
+          await syncGiftOrderFromWebhook(payload);
+        } catch (error) {
+          console.error("Gift fulfillment webhook sync failed:", error instanceof Error ? error.message : error);
+        }
+      }
     }
   } catch {
     return new Response("Webhook processing failed.", { status: 500 });

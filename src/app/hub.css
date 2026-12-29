@@ -465,11 +465,24 @@ footer{padding:36px 0;text-align:center;font-size:12px;letter-spacing:.18em;text
 .actions-pair{padding-top:8px}
 .actions-pair .act{padding:24px}
 .kit-sticky{margin-top:16px}
-.gift-tracking{display:grid;gap:8px;margin:10px 0}
-.gift-progress{margin:0;color:var(--green);font-size:15px}
-.gift-shipment{padding:10px 0;border-top:1px solid var(--line)}
-.gift-shipment-status{margin:0 0 4px;color:var(--green)}
-.gift-tracking a{color:var(--green)}
+.gift-tracking{display:grid;gap:10px;margin:10px 0;max-width:100%}
+.gift-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0;padding:0;list-style:none}
+.gift-steps li{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;text-align:center}
+.gift-steps li:not(:last-child)::after{content:"";position:absolute;top:5px;left:calc(50% + 8px);right:calc(-50% + 8px);height:1px;background:var(--line2)}
+.gift-steps li.done:not(:last-child)::after,.gift-steps li.current:not(:last-child)::after{background:var(--green)}
+.gift-step-dot{width:11px;height:11px;border-radius:50%;border:1px solid var(--green);background:var(--cream);z-index:1}
+.gift-steps li.done .gift-step-dot,.gift-steps li.current .gift-step-dot{background:var(--green)}
+.gift-step-label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);line-height:1.2}
+.gift-steps li.done .gift-step-label,.gift-steps li.current .gift-step-label{color:var(--green)}
+.gift-shipment{padding:10px 0 0;border-top:1px solid var(--line);display:grid;gap:8px}
+.gift-shipment-status{margin:0;color:var(--green);font-size:14px}
+.gift-track-row{display:grid;gap:6px}
+.gift-track-line,.gift-track-pending,.gift-track-eta{margin:0;color:var(--muted);font-size:14px;overflow-wrap:anywhere;word-break:break-word}
+.gift-track-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border:1px solid var(--green);color:var(--green);text-decoration:none;font-size:13px;letter-spacing:.08em;width:fit-content;max-width:100%}
+.gift-tracking.compact{gap:6px;margin:6px 0}
+.gift-tracking.compact .gift-step-label{font-size:10px;letter-spacing:.04em}
+.gift-tracking.compact .gift-shipment{padding-top:6px;gap:6px}
+.gift-tracking.compact .gift-track-line,.gift-tracking.compact .gift-track-pending,.gift-tracking.compact .gift-track-eta,.gift-tracking.compact .gift-shipment-status{font-size:12px}
 .onboard .wrap{width:min(760px,100% - 48px)}
 .onboard-kit .wrap{width:min(1120px,100% - 48px)}
 input,select,textarea{font-size:16px}
