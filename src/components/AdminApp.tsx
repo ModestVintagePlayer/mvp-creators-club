@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { SPORT_NAMES, sportLabelList } from "@/lib/catalog";
 import { giftAwaitingAdmin, giftCanFulfil, giftStatusLabel, shopifyAdminOrderUrl } from "@/lib/gifts";
 import { bagItemQuantity, formatUsd, parseStage1Bag } from "@/lib/creator-bag";
@@ -43,13 +43,71 @@ type Email = { id: string; template: string; recipient: string; subject: string;
 type PayoutRow = { creatorId: string; name: string; email: string; discountCode: string | null; payoutMethod: string | null; payoutEmail: string | null; pendingCents: number; approvedCents: number; paidCents: number };
 
 const STAGE_LABEL: Record<string, string> = { pending: "Pending Approval", s1: "Stage 1", s2: "Stage 2", paid: "Paid Ambassador 3–6 mo", declined: "Declined" };
+const ADMIN_TABS = new Set(["roster", "gifts", "content", "contracts", "emails", "payouts"]);
+const ADMIN_RETURN_KEY = "mvp_admin_return";
+
+function validatedAdminReturn(search: string): { review: string | null; tab: string | null } {
+  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  const reviewRaw = params.get("review") || "";
+  const tabRaw = params.get("tab") || "";
+  return {
+    review: /^cr_[a-z0-9]+$/i.test(reviewRaw) ? reviewRaw : null,
+    tab: ADMIN_TABS.has(tabRaw) ? tabRaw : null,
+  };
+}
+
+function rememberAdminReturn(search: string) {
+  const next = validatedAdminReturn(search);
+  if (!next.review && !next.tab) return;
+  try {
+    localStorage.setItem(ADMIN_RETURN_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage failures; the current page query is still used.
+  }
+}
+
+function readRememberedAdminReturn(): { review: string | null; tab: string | null } {
+  try {
+    const raw = localStorage.getItem(ADMIN_RETURN_KEY);
+    if (!raw) return { review: null, tab: null };
+    const parsed = JSON.parse(raw) as { review?: unknown; tab?: unknown };
+    return validatedAdminReturn(
+      new URLSearchParams({
+        ...(typeof parsed.review === "string" ? { review: parsed.review } : {}),
+        ...(typeof parsed.tab === "string" ? { tab: parsed.tab } : {}),
+      }).toString(),
+    );
+  } catch {
+    return { review: null, tab: null };
+  }
+}
+
+function adminReturnPath(next: { review: string | null; tab: string | null }): string {
+  const params = new URLSearchParams();
+  if (next.review) params.set("review", next.review);
+  if (next.tab) params.set("tab", next.tab);
+  const query = params.toString();
+  return query ? `/admin?${query}` : "/admin";
+}
+
+function clearAdminReturn() {
+  try {
+    localStorage.removeItem(ADMIN_RETURN_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
 
 export function AdminApp() {
   const [ready, setReady] = useState(false);
   const [admin, setAdmin] = useState(false);
-  const [missingKey, setMissingKey] = useState(false);
-  const [keyInput, setKeyInput] = useState("");
-  const [loginError, setLoginError] = useState("");
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  const [message, setMessage] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const [expiredLink, setExpiredLink] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [formError, setFormError] = useState("");
   const [tab, setTab] = useState("roster");
   const [sport, setSport] = useState("all");
   const [stage, setStage] = useState("all");
@@ -83,15 +141,6 @@ export function AdminApp() {
     notes: "",
   });
 
-  async function loadSession() {
-    const response = await fetch("/api/admin/session");
-    const data = await response.json();
-    setAdmin(Boolean(data.admin));
-    setMissingKey(Boolean(data.missingKey));
-    setReady(true);
-    if (data.admin) await loadState();
-  }
-
   async function loadState() {
     const response = await fetch("/api/admin/state");
     if (!response.ok) return;
@@ -107,29 +156,59 @@ export function AdminApp() {
   }
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const review = params.get("review");
-    const nextTab = params.get("tab");
-    if (review) setSelected(review);
-    if (nextTab === "gifts" || nextTab === "content" || nextTab === "contracts" || nextTab === "emails" || nextTab === "roster" || nextTab === "payouts") {
-      setTab(nextTab);
-    }
-    loadSession();
+    const current = validatedAdminReturn(window.location.search);
+    setExpiredLink(new URLSearchParams(window.location.search).get("expired") === "1");
+    (async () => {
+      const response = await fetch("/api/admin/session");
+      const data = await response.json();
+      const signedIn = Boolean(data.admin);
+      if (!signedIn) {
+        if (current.review || current.tab) rememberAdminReturn(window.location.search);
+      } else {
+        const remembered = current.review || current.tab ? current : readRememberedAdminReturn();
+        if (remembered.review) setSelected(remembered.review);
+        if (remembered.tab) setTab(remembered.tab);
+        if ((remembered.review || remembered.tab) && !current.review && !current.tab) {
+          window.history.replaceState(null, "", adminReturnPath(remembered));
+        }
+        clearAdminReturn();
+      }
+      setAdmin(signedIn);
+      setReady(true);
+      if (signedIn) await loadState();
+    })();
   }, []);
 
-  async function login() {
-    const response = await fetch("/api/admin/login", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key: keyInput }),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      setLoginError(data.error || "Could not sign in.");
+  async function sendLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const submitted = String(new FormData(event.currentTarget).get("email") || email).trim();
+    if (!submitted.includes("@")) {
+      setInvalid(true);
       return;
     }
-    setAdmin(true);
-    await loadState();
+    setEmail(submitted);
+    setInvalid(false);
+    setFormError("");
+    setSending(true);
+    rememberAdminReturn(window.location.search);
+    try {
+      const response = await fetch("/api/hub/magic", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: submitted }),
+      });
+      const data = await response.json().catch(() => ({} as { message?: string; error?: string }));
+      if (!response.ok) {
+        setFormError(data.error || "Could not send the sign-in link.");
+        return;
+      }
+      setSent(true);
+      setMessage(data.message || "If this email is approved, a private sign-in link is on its way.");
+    } catch {
+      setFormError("Could not send the sign-in link.");
+    } finally {
+      setSending(false);
+    }
   }
 
   async function previewCreator(id: string) {
@@ -181,16 +260,54 @@ export function AdminApp() {
 
   if (!admin) {
     return (
-      <main style={{ minHeight: "100vh", background: "#FAF8F2", color: "#1E2A20", fontFamily: "Jost, sans-serif", padding: 48 }}>
-        <img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" style={{ width: 220 }} />
-        <h1 style={{ fontFamily: "Cormorant Garamond, serif", color: "#013308", fontWeight: 500 }}>Admin sign-in</h1>
-        <p>Enter the admin access key to review applications, gifts, content, and agreements. You can also request a private Admin sign-in link from the Creator Hub with an MVP admin email.</p>
-        {missingKey ? <p>Admin access is not configured yet. Set ADMIN_ACCESS_KEY, then return here. You can also request a private Admin sign-in link from the Creator Hub with an MVP admin email.</p> : null}
-        <input value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="Admin access key" style={{ display: "block", width: "min(420px,100%)", minHeight: 48, margin: "16px 0", padding: "0 12px" }} />
-        <button type="button" onClick={login} style={{ minHeight: 48, padding: "0 24px", background: "#013308", color: "#FAF8F2", border: 0 }}>Open Admin</button>
-        {loginError ? <p>{loginError}</p> : null}
-        <p><a href="/">Welcome page</a></p>
-      </main>
+      <>
+        <header className="site-head site-head-login">
+          <div className="wrap">
+            <a className="site-logo" href="/" aria-label="Modest Vintage Player">
+              <img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" />
+            </a>
+          </div>
+        </header>
+        <main className="admin-login">
+          <div className="login-card">
+            <p className="eyebrow">MVP Admin</p>
+            <h1>Admin<br /><em>sign-in</em></h1>
+            {expiredLink && !sent ? <p className="login-expired" role="status">That link has expired, request a new one.</p> : null}
+            {!sent ? (
+              <>
+                <p className="helper">Enter your admin email address to receive a private sign-in link.</p>
+                <form className={invalid ? "invalid" : ""} onSubmit={sendLink} noValidate>
+                  <label htmlFor="admin-email">Email address</label>
+                  <input
+                    type="email"
+                    id="admin-email"
+                    name="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                  />
+                  <p className="err">Please enter your email address.</p>
+                  {formError ? <p className="form-error" role="alert">{formError}</p> : null}
+                  <button type="submit" className="btn" disabled={sending}>{sending ? "Sending…" : "Send sign-in link"}</button>
+                </form>
+              </>
+            ) : (
+              <div className="sent" role="status">
+                <span className="sent-mark" aria-hidden="true">✓</span>
+                <p className="sent-title">Sign-in request received</p>
+                <p className="sent-copy">{message}</p>
+                <button type="button" className="sent-again" onClick={() => { setSent(false); setEmail(""); }}>Use a different email</button>
+              </div>
+            )}
+            <p className="login-foot-note">Private access for MVP admin</p>
+          </div>
+        </main>
+      </>
     );
   }
 

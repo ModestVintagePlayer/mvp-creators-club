@@ -296,12 +296,12 @@ export function adminMagicLinkEmail(adminUrl: string) {
     subject: "Your MVP Admin sign-in link",
     html: wrap(
       "Your private Admin sign-in link",
-      `<p style="margin:0 0 14px;">Use this private link to open MVP Admin. It expires in 30 minutes and can be used once.</p>
+      `<p style="margin:0 0 14px;">Use this private link to open MVP Admin. It stays usable for 2 days and can be opened more than once during that time.</p>
        <p style="margin:0 0 14px;">If you did not ask for this link, you can ignore this email.</p>
        ${cta(adminUrl, "Sign in to MVP Admin")}`,
       adminUrl,
     ),
-    text: `Use this private link to open MVP Admin. It expires in 30 minutes and can be used once.\n${adminUrl}\n\nIf you did not ask for this link, you can ignore this email.`,
+    text: `Use this private link to open MVP Admin. It stays usable for 2 days and can be opened more than once during that time.\n${adminUrl}\n\nIf you did not ask for this link, you can ignore this email.`,
   };
 }
 
