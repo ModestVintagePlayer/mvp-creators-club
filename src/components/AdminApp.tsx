@@ -43,6 +43,37 @@ type Email = { id: string; template: string; recipient: string; subject: string;
 type PayoutRow = { creatorId: string; name: string; email: string; discountCode: string | null; payoutMethod: string | null; payoutEmail: string | null; pendingCents: number; approvedCents: number; paidCents: number };
 
 const STAGE_LABEL: Record<string, string> = { pending: "Pending Approval", s1: "Stage 1", s2: "Stage 2", paid: "Paid Ambassador 3–6 mo", declined: "Declined" };
+const EMAIL_LABEL: Record<string, string> = {
+  application_received: "Application received",
+  application_approved: "Acceptance",
+  agreement_signed: "Agreement signed",
+  application_declined: "Application declined",
+  kit_dispatched: "Kit dispatched",
+  kit_delivered: "Kit delivered",
+  stage2_invite: "Stage 2 invite",
+  stage3_invite: "Stage 3 invite",
+  magic_link: "Creator sign-in link",
+  admin_magic_link: "Admin sign-in link",
+  admin_application_ping: "New application alert",
+  gift_order_pending: "Gift order pending",
+  gift_order_placed: "Gift order placed",
+  content_uploaded: "Content uploaded alert",
+  content_received: "Content received",
+  content_approved: "Content approved",
+  content_changes: "Content changes requested",
+  cash_bonus: "Cash bonus earned",
+  payout_sent: "Payout sent",
+};
+
+function emailLabel(template: string): string {
+  return EMAIL_LABEL[template] || template;
+}
+
+function promptTracking(current?: string | null): string | null {
+  const value = window.prompt("Optional tracking number", current && current !== "TRACKING-PENDING" ? current : "");
+  if (value === null) return null;
+  return value.trim();
+}
 const ADMIN_TABS = new Set(["roster", "gifts", "content", "contracts", "emails", "payouts"]);
 const ADMIN_RETURN_KEY = "mvp_admin_return";
 
@@ -480,8 +511,8 @@ export function AdminApp() {
                       {hasContent ? "Next stage actions ready" : "Next stage actions unlock once they submit content"}
                       <div className="acts">
                         {pendingGift ? <button type="button" className="mini solid" onClick={() => act("approve_gift", pendingGift.id)}>Approve &amp; Create Shopify Gift Order</button> : null}
-                        <button type="button" className="mini" disabled={c.stage !== "s1" || !hasContent} onClick={() => act("stage2", c.id)}>Invite to Stage 2</button>
-                        <button type="button" className="mini" disabled={c.stage === "paid" || !hasContent} onClick={() => act("paid", c.id, { months: paidMonths, terms: paidTerms })}>Invite to Stage 3 Paid 3–6 mo</button>
+                        <button type="button" className="mini" disabled={c.stage !== "s1" || !hasContent} onClick={() => { if (window.confirm("Send the Stage 2 invite email to this creator?")) void act("stage2", c.id); }}>Invite to Stage 2</button>
+                        <button type="button" className="mini" disabled={c.stage === "paid" || !hasContent} onClick={() => { if (window.confirm("Send the Paid Ambassador invite email to this creator?")) void act("paid", c.id, { months: paidMonths, terms: paidTerms }); }}>Invite to Stage 3 Paid 3–6 mo</button>
                       </div>
                     </li>
                   </ol>
@@ -635,7 +666,7 @@ export function AdminApp() {
                       <div className="c-row" key={u.id}>
                         <div className="thumb">{u.mime_type.startsWith("video/") ? null : <img src={`/api/files/${u.id}`} alt="" />}</div>
                         <div><div className="t">{u.title}</div><div className="m">{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : u.status}</div></div>
-                        <button type="button" className={`mini${u.scaled_paid_ad ? " solid" : ""}`} onClick={() => act("toggle_scaled_ad", u.id)}>{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : "Mark Scaled Paid Ad ($200 Bonus Earned)"}</button>
+                        <button type="button" className={`mini${u.scaled_paid_ad ? " solid" : ""}`} onClick={() => { if (u.scaled_paid_ad || window.confirm("Mark this as a scaled paid ad? This emails the creator about the US$200 cash bonus.")) void act("toggle_scaled_ad", u.id); }}>{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : "Mark Scaled Paid Ad ($200 Bonus Earned)"}</button>
                       </div>
                     ))}
                   </div>
@@ -664,14 +695,14 @@ export function AdminApp() {
                       </div>
                     ) : current.stage === "declined" ? <p className="prog-note">This application was declined.</p> : (
                       <>
-                        <button type="button" className="prog-btn" disabled={current.stage !== "s1"} onClick={() => act("stage2", current.id)}><b>{current.stage === "s1" ? "Invite to Stage 2" : "Stage 2 Unlocked"}</b><small>Unlocks Golf Bags, Heavy Punching Bags &amp; full pack + auto-generates Stage 2 addendum.</small></button>
+                        <button type="button" className="prog-btn" disabled={current.stage !== "s1"} onClick={() => { if (window.confirm("Send the Stage 2 invite email to this creator?")) void act("stage2", current.id); }}><b>{current.stage === "s1" ? "Invite to Stage 2" : "Stage 2 Unlocked"}</b><small>Unlocks Golf Bags, Heavy Punching Bags &amp; full pack + auto-generates Stage 2 addendum.</small></button>
                         <label className="prog-note">Paid program duration
                           <select value={paidMonths} onChange={(e) => setPaidMonths(Number(e.target.value))} style={{ marginLeft: 8 }}>
                             <option value={3}>3 months</option><option value={4}>4 months</option><option value={5}>5 months</option><option value={6}>6 months</option>
                           </select>
                         </label>
                         <textarea value={paidTerms} onChange={(e) => setPaidTerms(e.target.value)} style={{ width: "100%", minHeight: 72, marginTop: 8 }} />
-                        <button type="button" className="prog-btn alt" disabled={current.stage === "paid"} onClick={() => act("paid", current.id, { months: paidMonths, terms: paidTerms })}><b>{current.stage === "paid" ? "In Paid Ambassador Program (3–6 mo)" : "Invite to Paid Ambassador Program (3–6 mo)"}</b><small>By MVP discretion — triggers the Paid Ambassador agreement.</small></button>
+                        <button type="button" className="prog-btn alt" disabled={current.stage === "paid"} onClick={() => { if (window.confirm("Send the Paid Ambassador invite email to this creator?")) void act("paid", current.id, { months: paidMonths, terms: paidTerms }); }}><b>{current.stage === "paid" ? "In Paid Ambassador Program (3–6 mo)" : "Invite to Paid Ambassador Program (3–6 mo)"}</b><small>By MVP discretion — triggers the Paid Ambassador agreement.</small></button>
                       </>
                     )}
                   </div>
@@ -715,7 +746,7 @@ export function AdminApp() {
                             ) : null}
                             {giftCanFulfil(o.status) ? (
                               <>
-                                <button type="button" className="mini" onClick={() => act("dispatch", o.id, { tracking: o.tracking_number || "TRACKING-PENDING" })}>Mark dispatched</button>
+                                <button type="button" className="mini" onClick={() => { const tracking = promptTracking(o.tracking_number); if (tracking === null) return; void act("dispatch", o.id, { tracking }); }}>Mark dispatched</button>
                                 <button type="button" className="mini" onClick={() => act("deliver", o.id)}>Mark delivered</button>
                               </>
                             ) : null}
@@ -749,7 +780,7 @@ export function AdminApp() {
                         ) : null}
                         {giftCanFulfil(o.status) ? (
                           <>
-                            <button type="button" className="mini" onClick={() => act("dispatch", o.id, { tracking: o.tracking_number || "TRACKING-PENDING" })}>Mark dispatched</button>
+                            <button type="button" className="mini" onClick={() => { const tracking = promptTracking(o.tracking_number); if (tracking === null) return; void act("dispatch", o.id, { tracking }); }}>Mark dispatched</button>
                             <button type="button" className="mini" onClick={() => act("deliver", o.id)}>Mark delivered</button>
                           </>
                         ) : null}
@@ -781,8 +812,8 @@ export function AdminApp() {
                       <div className="foot">
                         <div className="btns">
                           {u.status !== "approved" ? <button type="button" className="mini solid" onClick={() => act("approve_content", u.id)}>Approve</button> : null}
-                          {u.status !== "changes" ? <button type="button" className="mini" onClick={() => act("revise_content", u.id, { note: "Please send a revision." })}>Request Revision</button> : null}
-                          <button type="button" className={`mini bonus${u.scaled_paid_ad ? " solid" : ""}`} onClick={() => act("toggle_scaled_ad", u.id)}>{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : "Mark Scaled Paid Ad ($200 Bonus Earned)"}</button>
+                          {u.status !== "changes" ? <button type="button" className="mini" onClick={() => { const note = window.prompt("Optional note for the creator", ""); if (note === null) return; void act("revise_content", u.id, { note }); }}>Request Revision</button> : null}
+                          <button type="button" className={`mini bonus${u.scaled_paid_ad ? " solid" : ""}`} onClick={() => { if (u.scaled_paid_ad || window.confirm("Mark this as a scaled paid ad? This emails the creator about the US$200 cash bonus.")) void act("toggle_scaled_ad", u.id); }}>{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : "Mark Scaled Paid Ad ($200 Bonus Earned)"}</button>
                           <a className="mini" href={`/api/files/${u.id}`} download>Download</a>
                         </div>
                       </div>
@@ -892,7 +923,7 @@ export function AdminApp() {
                 <tbody>
                   {emails.map((e) => (
                     <tr key={e.id} onClick={() => setEmailView(e)}>
-                      <td>{e.template}</td><td>{e.recipient}</td><td>{e.subject}</td><td>{e.status} · {e.provider}</td><td>{new Date(e.created_at).toLocaleString()}</td>
+                      <td>{emailLabel(e.template)}</td><td>{e.recipient}</td><td>{e.subject}</td><td>{e.status} · {e.provider}</td><td>{new Date(e.created_at).toLocaleString()}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -901,7 +932,7 @@ export function AdminApp() {
                 {emails.map((e) => (
                   <article className="mrow" key={e.id} onClick={() => setEmailView(e)}>
                     <div className="t">{e.subject}</div>
-                    <div className="m">{e.template} · {e.recipient} · {e.status} · {e.provider} · {new Date(e.created_at).toLocaleString()}</div>
+                    <div className="m">{emailLabel(e.template)} · {e.recipient} · {e.status} · {e.provider} · {new Date(e.created_at).toLocaleString()}</div>
                   </article>
                 ))}
               </div>

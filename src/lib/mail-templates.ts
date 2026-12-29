@@ -286,14 +286,42 @@ export function applicationDeclinedEmail(name: string, origin?: string | null) {
     subject: "Your MVP Creators Club application",
     html: wrap(
       "Thank you for applying",
-      `<p style="margin:0 0 14px;">Dear ${safe},</p>
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(firstName(name))},</p>
        <p style="margin:0 0 14px;">Thank you for introducing yourself to the MVP Creators Club. We are unable to offer a place at this time.</p>
        <p style="margin:0 0 14px;">We appreciate the care you took, and we wish you well in your sport.</p>
-       ${cta(HALL_OF_FAME_URL, "Visit the MVP Hall of Fame")}
-       ${termsBlock("club")}`,
+       ${cta(HALL_OF_FAME_URL, "Visit the MVP Hall of Fame")}`,
       origin,
     ),
-    text: `Dear ${name},\n\nThank you for introducing yourself to the MVP Creators Club. We are unable to offer a place at this time.\n\nWe appreciate the care you took, and we wish you well in your sport.\n\n${termsText("club")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Hi ${firstName(name)},\n\nThank you for introducing yourself to the MVP Creators Club. We are unable to offer a place at this time.\n\nWe appreciate the care you took, and we wish you well in your sport.\n\n${HALL_OF_FAME_URL}`,
+  };
+}
+
+function hubPlain(origin?: string | null): string {
+  const base = originFrom(origin);
+  return base ? `${base}/hub` : HALL_OF_FAME_URL;
+}
+
+function countPhrase(photos: number, videos: number): string {
+  const parts = [
+    photos > 0 ? `${photos} photo${photos === 1 ? "" : "s"}` : "",
+    videos > 0 ? `${videos} video${videos === 1 ? "" : "s"}` : "",
+  ].filter(Boolean);
+  if (parts.length === 0) return "your content";
+  if (parts.length === 1) return parts[0];
+  return `${parts[0]} and ${parts[1]}`;
+}
+
+function sportContent(sports?: string | null): string {
+  const sport = sportPhrase(sports);
+  return sport ? `your ${sport} content` : "";
+}
+
+function magicLinkNote(hubUrl: string): { html: string; text: string; hub: string } {
+  const hub = `${hubOrigin(hubUrl)}/hub`;
+  return {
+    hub,
+    html: `<p style="margin:18px 0 0;font-size:13px;line-height:1.5;color:${MUTED};">This private link works for 2 days. After that, you can request a new one from the <a href="${escapeHtml(hub)}" style="color:${GREEN};">Creator Hub</a>.</p>`,
+    text: `This private link works for 2 days. After that, you can request a new one from the Creator Hub.`,
   };
 }
 
@@ -303,61 +331,242 @@ export function kitDispatchedEmail(
   tracking: string,
   sports?: string | null,
   origin?: string | null,
+  stage: "s1" | "s2" = "s1",
 ) {
-  const piece = gearLine(product, sports);
-  const sportBit = sports?.trim() ? ` for ${sports.trim()}` : "";
-  const hub = originFrom(origin) ? `${originFrom(origin)}/hub` : HALL_OF_FAME_URL;
-  const ctaLabel = originFrom(origin) ? "Open your Creator Hub" : "Visit the MVP Hall of Fame";
+  const given = firstName(name);
+  const piece = product.trim() || "your selected MVP piece";
+  const hub = hubPlain(origin);
+  const stageLabel = stage === "s2" ? "Stage 2" : "Stage 1";
+  const windowCopy =
+    stage === "s2"
+      ? "The 45-day content window begins when the kit is delivered. Stage 2 asks for at least 5 photos, 1 tagged social post, and at least one video of at least 30 seconds."
+      : "The 45-day content window begins when the kit is delivered. Upload from your Creator Hub.";
   return {
-    subject: "Your Stage 1 kit has been dispatched",
+    subject: "Your Creator Kit is on its way",
     html: wrap(
-      "Your Stage 1 kit is on its way",
-      `<p style="margin:0 0 14px;">Dear ${escapeHtml(name)},</p>
-       <p style="margin:0 0 14px;">Your Stage 1 Creator Kit${escapeHtml(sportBit)}, ${escapeHtml(piece)}, has been dispatched.</p>
+      "Your Creator Kit is on its way",
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
+       <p style="margin:0 0 14px;">Your ${stageLabel} Creator Kit, ${escapeHtml(piece)}, has been dispatched.</p>
        <p style="margin:0 0 14px;">${escapeHtml(tracking)}</p>
-       <p style="margin:0 0 14px;">The 45-day content window begins when the kit is delivered. Upload from your Creator Hub. Videos can be raw or pre-edited. No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.</p>
-       ${cta(hub, ctaLabel)}
-       ${termsBlock("stage1")}`,
+       <p style="margin:0 0 14px;">${escapeHtml(windowCopy)} ${escapeHtml(FILE_TERMS)}</p>
+       ${cta(hub, "Open your Creator Hub")}
+       ${termsBlock(stage === "s2" ? "stage2" : "stage1")}`,
       origin,
     ),
-    text: `Dear ${name},\n\nYour Stage 1 Creator Kit${sportBit}, ${piece}, has been dispatched.\n${tracking}\n\nThe 45-day content window begins when the kit is delivered. Upload from your Creator Hub. Videos can be raw or pre-edited. No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.\n${hub}\n\n${termsText("stage1")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Hi ${given},\n\nYour ${stageLabel} Creator Kit, ${piece}, has been dispatched.\n${tracking}\n\n${windowCopy} ${FILE_TERMS}\n${hub}\n\n${termsText(stage === "s2" ? "stage2" : "stage1")}\n\n${HALL_OF_FAME_URL}`,
   };
 }
 
 export function stage2InviteEmail(name: string, hubUrl: string, sports?: string | null) {
-  const unlockCopy =
-    "Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items, including Golf Bags and Punching Bags.";
-  const sportLine = sports?.trim() ? ` Chosen for your work in ${sports.trim()}.` : "";
+  const given = firstName(name);
+  const sport = sportContent(sports);
+  const chosen = sport
+    ? `We loved ${sport}, and we would like to invite you to Stage 2.`
+    : "We would like to invite you to Stage 2.";
+  const link = magicLinkNote(hubUrl);
   return {
-    subject: "Stage 2 unlock · MVP Creators Club",
+    subject: `You're invited to Stage 2, ${given}`,
     html: wrap(
-      "Your Stage 2 Creator Kit is ready",
-      `<p style="margin:0 0 14px;">Dear ${escapeHtml(name)},</p>
-       <p style="margin:0 0 14px;">You are invited to Stage 2. ${escapeHtml(unlockCopy)}${escapeHtml(sportLine)}</p>
-       <p style="margin:0 0 14px;">${escapeHtml(PAID_PARTNERSHIP_LINE)} Any invitation is at MVP's discretion.</p>
-       <p style="margin:0 0 14px;">Sign the Stage 2 addendum and choose your Stage 2 pieces in the Creator Hub.</p>
+      `You're invited to Stage 2, ${escapeHtml(given)}.`,
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
+       <p style="margin:0 0 14px;">${escapeHtml(chosen)}</p>
+       <p style="margin:0 0 14px;">Stage 2 is invite-only and opens up our premium pieces, including golf bags and heavy punching bags, depending on availability in your region.</p>
+       <p style="margin:0 0 14px;">Sign the Stage 2 addendum and choose what you'd like in your Creator Hub.</p>
+       <p style="margin:0 0 14px;">${escapeHtml(PAID_PARTNERSHIP_LINE)}</p>
        ${cta(hubUrl, "Open your Creator Hub")}
+       ${link.html}
        ${termsBlock("stage2")}`,
       hubUrl,
     ),
-    text: `Dear ${name},\n\nYou are invited to Stage 2. ${unlockCopy}${sportLine}\n${PAID_PARTNERSHIP_LINE} Any invitation is at MVP's discretion.\nSign the Stage 2 addendum and choose your Stage 2 pieces in the Creator Hub.\n${hubUrl}\n\n${termsText("stage2")}\n\n${HALL_OF_FAME_URL}`,
+    text: `You're invited to Stage 2, ${given}.\n\nHi ${given},\n\n${chosen}\n\nStage 2 is invite-only and opens up our premium pieces, including golf bags and heavy punching bags, depending on availability in your region.\n\nSign the Stage 2 addendum and choose what you'd like in your Creator Hub.\n\n${PAID_PARTNERSHIP_LINE}\n\n${hubUrl}\n\n${link.text}\n\n${termsText("stage2")}\n\n${HALL_OF_FAME_URL}`,
   };
 }
 
 export function stage3InviteEmail(name: string, hubUrl: string, months: number, terms: string) {
+  const given = firstName(name);
+  const link = magicLinkNote(hubUrl);
   return {
-    subject: "Paid Ambassador Program invite · 3–6 months",
+    subject: `Paid Ambassador invitation · ${months} months`,
     html: wrap(
-      "Paid Ambassador Program invitation",
-      `<p style="margin:0 0 14px;">Dear ${escapeHtml(name)},</p>
-       <p style="margin:0 0 14px;">The MVP Creators Club would like to invite you into the Paid Ambassador Program for ${months} months.</p>
+      `You're invited, ${escapeHtml(given)}.`,
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
+       <p style="margin:0 0 14px;">We would like to invite you into the Paid Ambassador Program for ${months} months.</p>
        <p style="margin:0 0 14px;">${escapeHtml(terms)}</p>
-       <p style="margin:0 0 14px;">Review and sign the paid agreement in your Creator Hub. Elevate your game with a longer partnership. Videos can be raw or pre-edited. No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.</p>
-       ${cta(hubUrl, "Review and sign in your Creator Hub")}
+       <p style="margin:0 0 14px;">Review and sign the paid agreement in your Creator Hub.</p>
+       ${cta(hubUrl, "Open your Creator Hub")}
+       ${link.html}
        ${termsBlock("paid")}`,
       hubUrl,
     ),
-    text: `Dear ${name},\n\nThe MVP Creators Club would like to invite you into the Paid Ambassador Program for ${months} months.\n${terms}\n${hubUrl}\n\n${termsText("paid")}\n\n${HALL_OF_FAME_URL}`,
+    text: `You're invited, ${given}.\n\nHi ${given},\n\nWe would like to invite you into the Paid Ambassador Program for ${months} months.\n${terms}\n\nReview and sign the paid agreement in your Creator Hub.\n${hubUrl}\n\n${link.text}\n\n${termsText("paid")}\n\n${HALL_OF_FAME_URL}`,
+  };
+}
+
+export function contentReceivedEmail(input: {
+  name: string;
+  sports?: string | null;
+  photos: number;
+  videos: number;
+  photoTotal: number;
+  videoTotal: number;
+  stage?: string | null;
+  origin?: string | null;
+}) {
+  const given = firstName(input.name);
+  const sport = sportContent(input.sports);
+  const received = countPhrase(input.photos, input.videos);
+  const progress =
+    input.stage === "paid"
+      ? ""
+      : input.photoTotal >= 5 && input.videoTotal >= 1
+        ? "You've met the minimum."
+        : `You now have ${input.photoTotal} of 5 photos and ${input.videoTotal} of 1 video toward the minimum.`;
+  const sportLine = sport ? ` We look forward to seeing more of ${sport}.` : "";
+  const hub = hubPlain(input.origin);
+  const progressHtml = progress ? ` ${escapeHtml(progress)}` : "";
+  const progressText = progress ? ` ${progress}` : "";
+  return {
+    subject: `We received your content, ${given}`,
+    html: wrap(
+      "Thank you for sending your content",
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
+       <p style="margin:0 0 14px;">We received ${escapeHtml(received)}.${progressHtml}</p>
+       <p style="margin:0 0 14px;">You're welcome to share as much more as you like.${escapeHtml(sportLine)}</p>
+       ${cta(hub, "Open your Creator Hub")}`,
+      hub,
+    ),
+    text: `Hi ${given},\n\nWe received ${received}.${progressText}\n\nYou're welcome to share as much more as you like.${sportLine}\n${hub}`,
+  };
+}
+
+export function contentApprovedEmail(input: {
+  name: string;
+  sports?: string | null;
+  photos: number;
+  videos: number;
+  origin?: string | null;
+}) {
+  const given = firstName(input.name);
+  const sport = sportContent(input.sports);
+  const count = countPhrase(input.photos, input.videos);
+  const sportLine = sport ? ` Keep sharing ${sport}.` : " Keep creating.";
+  const hub = hubPlain(input.origin);
+  return {
+    subject: `Your content is approved, ${given}`,
+    html: wrap(
+      "Your content is approved",
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
+       <p style="margin:0 0 14px;">We approved ${escapeHtml(count)}.${escapeHtml(sportLine)}</p>
+       ${cta(hub, "Open your Creator Hub")}`,
+      hub,
+    ),
+    text: `Hi ${given},\n\nWe approved ${count}.${sportLine}\n${hub}`,
+  };
+}
+
+export function contentChangesEmail(input: {
+  name: string;
+  photos: number;
+  videos: number;
+  notes: string[];
+  origin?: string | null;
+}) {
+  const given = firstName(input.name);
+  const count = countPhrase(input.photos, input.videos);
+  const notes = input.notes.map((note) => note.trim()).filter(Boolean);
+  const noteHtml = notes.map((note) => `<p style="margin:0 0 14px;">${escapeHtml(note)}</p>`).join("");
+  const noteText = notes.length ? `${notes.join("\n")}\n` : "";
+  const hub = hubPlain(input.origin);
+  return {
+    subject: `A note on your content, ${given}`,
+    html: wrap(
+      "A note on your content",
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
+       <p style="margin:0 0 14px;">We'd love a small update to ${escapeHtml(count)}.</p>
+       ${noteHtml}
+       <p style="margin:0 0 14px;">You can upload the new version in your Creator Hub.</p>
+       ${cta(hub, "Open your Creator Hub")}`,
+      hub,
+    ),
+    text: `Hi ${given},\n\nWe'd love a small update to ${count}.\n${noteText}You can upload the new version in your Creator Hub.\n${hub}`,
+  };
+}
+
+export function kitDeliveredEmail(input: {
+  name: string;
+  sports?: string | null;
+  stage: "s1" | "s2";
+  origin?: string | null;
+}) {
+  const given = firstName(input.name);
+  const sport = sportContent(input.sports);
+  const stageLabel = input.stage === "s2" ? "Stage 2" : "Stage 1";
+  const windowCopy =
+    input.stage === "s2"
+      ? "Within 45 days of delivery, upload at least 5 photos, publish 1 tagged social post, and upload at least one video of at least 30 seconds."
+      : "Within 45 days of delivery, upload at least 5 photos and 1 video of at least 30 seconds.";
+  const sportLine = sport ? ` We can't wait to see ${sport}.` : "";
+  const hub = hubPlain(input.origin);
+  return {
+    subject: `Your Creator Kit has arrived, ${given}`,
+    html: wrap(
+      "Your Creator Kit has arrived",
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
+       <p style="margin:0 0 14px;">Your ${stageLabel} Creator Kit has arrived. Now is the time to start creating.${escapeHtml(sportLine)}</p>
+       <p style="margin:0 0 14px;">${escapeHtml(windowCopy)} You're welcome to share more. ${escapeHtml(FILE_TERMS)}</p>
+       ${cta(hub, "Open your Creator Hub")}`,
+      hub,
+    ),
+    text: `Hi ${given},\n\nYour ${stageLabel} Creator Kit has arrived. Now is the time to start creating.${sportLine}\n\n${windowCopy} You're welcome to share more. ${FILE_TERMS}\n${hub}`,
+  };
+}
+
+export function cashBonusEmail(input: {
+  name: string;
+  hasPayoutMethod: boolean;
+  origin?: string | null;
+}) {
+  const given = firstName(input.name);
+  const payoutLine = input.hasPayoutMethod
+    ? "The MVP team will arrange payment."
+    : "The MVP team will arrange payment. Please add your PayPal or Wise details in your Creator Hub.";
+  const hub = hubPlain(input.origin);
+  return {
+    subject: `You've earned a US$200 cash bonus, ${given}`,
+    html: wrap(
+      "You've earned a US$200 cash bonus",
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
+       <p style="margin:0 0 14px;">Congratulations. Your content is now running in one of our scaled ad campaigns, which earns you a one-off US$200 cash bonus.</p>
+       <p style="margin:0 0 14px;">${escapeHtml(payoutLine)}</p>
+       ${cta(hub, "Open your Creator Hub")}`,
+      hub,
+    ),
+    text: `Hi ${given},\n\nCongratulations. Your content is now running in one of our scaled ad campaigns, which earns you a one-off US$200 cash bonus.\n\n${payoutLine}\n${hub}`,
+  };
+}
+
+export function payoutSentEmail(input: {
+  name: string;
+  amountCents: number;
+  method: string | null;
+  paidAt: string;
+  origin?: string | null;
+}) {
+  const given = firstName(input.name);
+  const amount = `US$${(input.amountCents / 100).toFixed(2)}`;
+  const method = input.method === "wise" ? "Wise" : input.method === "paypal" ? "PayPal" : "your saved payout method";
+  const date = new Date(input.paidAt).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" });
+  const hub = hubPlain(input.origin);
+  return {
+    subject: `Your payout has been sent, ${given}`,
+    html: wrap(
+      "Your payout has been sent",
+      `<p style="margin:0 0 14px;">Hi ${escapeHtml(given)},</p>
+       <p style="margin:0 0 14px;">We sent ${escapeHtml(amount)} by ${escapeHtml(method)} on ${escapeHtml(date)}.</p>
+       ${cta(hub, "Open your Creator Hub")}`,
+      hub,
+    ),
+    text: `Hi ${given},\n\nWe sent ${amount} by ${method} on ${date}.\n${hub}`,
   };
 }
 

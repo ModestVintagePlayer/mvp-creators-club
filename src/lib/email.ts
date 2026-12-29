@@ -16,7 +16,13 @@ export type EmailTemplate =
   | "admin_application_ping"
   | "gift_order_pending"
   | "gift_order_placed"
-  | "content_uploaded";
+  | "content_uploaded"
+  | "content_received"
+  | "content_approved"
+  | "content_changes"
+  | "kit_delivered"
+  | "cash_bonus"
+  | "payout_sent";
 
 type SendInput = {
   template: EmailTemplate;

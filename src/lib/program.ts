@@ -179,35 +179,34 @@ export async function declineCreator(creatorId: string, origin?: string): Promis
   await sendAndLog({ template: "application_declined", to: creator.email, creatorId: creator.id, ...mail });
 }
 
-export async function inviteStage2(creatorId: string, origin: string): Promise<void> {
-  const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
-  if (!creator) throw new Error("Creator not found");
-  if (creator.stage !== "s1") throw new Error("Stage 2 invites are for Stage 1 creators");
-  await sql("update creators set stage = 's2', updated_at = now() where id = $1", [creatorId]);
-  const updated = (await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]))!;
-  await createContract(updated, "stage2");
-  const token = await issueMagicLink(updated.id);
-  const mail = stage2InviteEmail(updated.full_name, `${origin}/hub/enter?token=${encodeURIComponent(token)}`, sportLabelList(updated.sports || []));
-  await sendAndLog({ template: "stage2_invite", to: updated.email, creatorId: updated.id, ...mail });
+export async function inviteStage2(creatorId: string, origin: string): Promise<{ emailSent: boolean; email: string }> {
+  const claimed = await sqlOne<CreatorRow>(
+    "update creators set stage = 's2', updated_at = now() where id = $1 and stage = 's1' returning *",
+    [creatorId],
+  );
+  if (!claimed) throw new Error("Stage 2 invites are for Stage 1 creators");
+  await createContract(claimed, "stage2");
+  const token = await issueMagicLink(claimed.id);
+  const mail = stage2InviteEmail(claimed.full_name, `${origin}/hub/enter?token=${encodeURIComponent(token)}`, sportLabelList(claimed.sports || []));
+  const sent = await sendAndLog({ template: "stage2_invite", to: claimed.email, creatorId: claimed.id, ...mail }).catch(() => ({ status: "failed" }));
+  return { emailSent: sent.status === "sent" || sent.status === "logged", email: claimed.email };
 }
 
-export async function invitePaid(creatorId: string, origin: string, months: number, terms: string): Promise<void> {
-  const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
-  if (!creator) throw new Error("Creator not found");
-  if (creator.stage === "pending" || creator.stage === "declined" || creator.stage === "paid") {
-    throw new Error("This creator cannot be invited to the paid program");
-  }
+export async function invitePaid(creatorId: string, origin: string, months: number, terms: string): Promise<{ emailSent: boolean; email: string }> {
   const duration = months === 4 || months === 5 || months === 6 ? months : 3;
   const retainer = terms.trim() || "3–6 month paid contracts for content creation, reviewed with the creator before signing.";
-  await sql(
-    "update creators set stage = 'paid', paid_duration_months = $2, paid_retainer_terms = $3, updated_at = now() where id = $1",
+  const claimed = await sqlOne<CreatorRow>(
+    `update creators set stage = 'paid', paid_duration_months = $2, paid_retainer_terms = $3, updated_at = now()
+     where id = $1 and stage in ('s1', 's2')
+     returning *`,
     [creatorId, duration, retainer],
   );
-  const updated = (await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]))!;
-  await createContract(updated, "paid", { months: duration, terms: retainer });
-  const token = await issueMagicLink(updated.id);
-  const mail = stage3InviteEmail(updated.full_name, `${origin}/hub/enter?token=${encodeURIComponent(token)}`, duration, retainer);
-  await sendAndLog({ template: "stage3_invite", to: updated.email, creatorId: updated.id, ...mail });
+  if (!claimed) throw new Error("This creator cannot be invited to the paid program");
+  await createContract(claimed, "paid", { months: duration, terms: retainer });
+  const token = await issueMagicLink(claimed.id);
+  const mail = stage3InviteEmail(claimed.full_name, `${origin}/hub/enter?token=${encodeURIComponent(token)}`, duration, retainer);
+  const sent = await sendAndLog({ template: "stage3_invite", to: claimed.email, creatorId: claimed.id, ...mail }).catch(() => ({ status: "failed" }));
+  return { emailSent: sent.status === "sent" || sent.status === "logged", email: claimed.email };
 }
 
 type GiftOrderRow = {
@@ -355,13 +354,20 @@ export async function declineGiftOrder(orderId: string): Promise<void> {
   if (!updated) throw new Error("Only a pending or held gift order can be declined.");
 }
 
-export async function markGiftDelivered(orderId: string): Promise<void> {
+export async function markGiftDelivered(orderId: string, origin?: string): Promise<void> {
   const order = await sqlOne<{ id: string; status: string }>("select id, status from gift_orders where id = $1", [orderId]);
   if (!order) throw new Error("Gift order not found");
-  if (!giftCanFulfil(order.status) && order.status !== "delivered") {
+  if (order.status === "delivered") return;
+  if (!giftCanFulfil(order.status)) {
     throw new Error("Approve this gift order before marking it delivered.");
   }
-  await sql("update gift_orders set status = 'delivered', delivered_at = now() where id = $1", [orderId]);
+  const updated = await sqlOne<{ id: string }>(
+    "update gift_orders set status = 'delivered', delivered_at = now() where id = $1 and status <> 'delivered' returning id",
+    [orderId],
+  );
+  if (!updated) return;
+  const { sendKitDeliveredEmail } = await import("./creator-mail");
+  await sendKitDeliveredEmail(orderId, origin || "").catch(() => undefined);
 }
 
 export async function markDispatched(orderId: string, tracking: string, origin?: string): Promise<void> {
@@ -373,21 +379,24 @@ export async function markDispatched(orderId: string, tracking: string, origin?:
   if (!giftCanFulfil(order.status)) {
     throw new Error("Approve this gift order before marking it dispatched.");
   }
+  const alreadyShipped = order.status === "shipped";
+  const trackingNumber = tracking === "TRACKING-PENDING" ? "" : tracking;
   await sql(
     "update gift_orders set status = 'shipped', tracking_number = $2, shipped_at = now() where id = $1",
-    [orderId, tracking || null],
+    [orderId, trackingNumber || null],
   );
-  if (order.stage === "s1") {
+  if (!alreadyShipped && (order.stage === "s1" || order.stage === "s2")) {
     const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [order.creator_id]);
     if (creator) {
       const mail = kitDispatchedEmail(
         creator.full_name,
         giftLabel(order.product_title, order.variant_title),
-        tracking ? `Tracking: ${tracking}` : "Tracking will follow from the warehouse.",
+        trackingNumber ? `Tracking: ${trackingNumber}` : "Tracking will follow from the warehouse.",
         sportLabelList(creator.sports || []),
         origin,
+        order.stage === "s2" ? "s2" : "s1",
       );
-      await sendAndLog({ template: "kit_dispatched", to: creator.email, creatorId: creator.id, ...mail });
+      await sendAndLog({ template: "kit_dispatched", to: creator.email, creatorId: creator.id, ...mail }).catch(() => undefined);
     }
   }
 }

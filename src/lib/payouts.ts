@@ -105,7 +105,7 @@ export async function markCreatorPaid(input: {
   amountCents: number;
   referenceNote?: string;
   paidAt?: string;
-}): Promise<void> {
+}): Promise<{ amountCents: number; method: string | null; paidAt: string }> {
   await promoteMatureCommissions();
   const creator = await sqlOne<{
     id: string;
@@ -150,4 +150,5 @@ export async function markCreatorPaid(input: {
       [id, payoutId, paidAt],
     );
   }
+  return { amountCents: amount, method: creator.payout_method, paidAt };
 }

@@ -1,7 +1,8 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
-import { currentCreator } from "@/lib/auth";
+import { currentAdmin, currentCreator } from "@/lib/auth";
+import { scheduleCreatorMailBatch } from "@/lib/creator-mail";
 import { stage1AgreementSigned } from "@/lib/onboarding";
 import { adminNotificationEmail } from "@/lib/admin-notify";
 import { uploadFilePath } from "@/lib/data-dir";
@@ -96,6 +97,15 @@ export async function POST(request: Request) {
   await removeChunkDir(id);
 
   const uploadCount = Number(count?.count || 0) + 1;
+  const adminPreview = Boolean(await currentAdmin()) && Boolean(request.headers.get("cookie")?.includes("mvp_hub_preview="));
+  if (!adminPreview) {
+    await scheduleCreatorMailBatch({
+      type: "content_received",
+      creatorId: creator.id,
+      uploadId: id,
+      origin: publicOrigin(request),
+    }).catch(() => undefined);
+  }
   const shouldEmail = await claimCreatorUploadEmail(creator.id);
   if (!shouldEmail) return json({ ok: true, id });
   const mail = contentUploadedEmail({
@@ -112,6 +122,6 @@ export async function POST(request: Request) {
     tiktok: creator.tiktok,
     youtube: creator.youtube,
   });
-  await sendAndLog({ template: "content_uploaded", to: adminNotificationEmail(), creatorId: creator.id, ...mail });
+  await sendAndLog({ template: "content_uploaded", to: adminNotificationEmail(), creatorId: creator.id, ...mail }).catch(() => undefined);
   return json({ ok: true, id });
 }
