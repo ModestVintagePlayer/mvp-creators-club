@@ -326,8 +326,9 @@ footer .sample{display:block;margin-top:8px;letter-spacing:.12em;text-transform:
 .admin-login input{appearance:none;-webkit-appearance:none;width:100%;font-family:var(--sans);font-weight:300;font-size:16px;color:var(--ink);background:var(--cream);border:1px solid var(--line2);border-radius:0;padding:14px 16px;min-height:54px;outline:none}
 .admin-login input:focus{border-color:var(--green)}
 .admin-login .btn{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:54px;margin-top:16px;padding:0 24px;background:var(--green);color:var(--cream);border:1px solid var(--green);font-size:13px;letter-spacing:.18em;text-transform:uppercase;cursor:pointer}
-.admin-login .err{display:none;color:var(--green2);font-size:13.5px;margin:10px 0 0;font-style:italic;font-family:var(--serif)}
-.admin-login form.invalid .err{display:block}
+.admin-login .err,.admin-login .form-error{display:none;color:var(--green2);font-size:13.5px;margin:10px 0 0;font-style:italic;font-family:var(--serif)}
+.admin-login form.invalid .err,.admin-login .form-error{display:block}
+.admin-login .btn:disabled{opacity:.65;cursor:wait}
 .admin-login form.invalid input{border-color:var(--green2)}
 .admin-login .sent{padding:36px 24px 32px;border:1px solid var(--line);background:var(--stone);text-align:center}
 .admin-login .sent-mark{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;border:1px solid var(--gold);color:var(--gold);font-size:17px;margin-bottom:18px}
@@ -337,5 +338,5 @@ footer .sample{display:block;margin-top:8px;letter-spacing:.12em;text-transform:
 .admin-login .login-foot-note{margin:36px 0 0;padding-top:22px;border-top:1px solid var(--line);font-size:11.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
 @media (max-width:900px){
   .site-head-login img{width:190px}
-  .admin-login{min-height:calc(100vh - 70px);padding:40px 8px 56px}
+  .admin-login{min-height:calc(100vh - 70px);padding:40px 24px 56px}
 }

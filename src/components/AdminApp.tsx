@@ -90,6 +90,14 @@ function adminReturnPath(next: { review: string | null; tab: string | null }): s
   return query ? `/admin?${query}` : "/admin";
 }
 
+function clearAdminReturn() {
+  try {
+    localStorage.removeItem(ADMIN_RETURN_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
 export function AdminApp() {
   const [ready, setReady] = useState(false);
   const [admin, setAdmin] = useState(false);
@@ -98,6 +106,8 @@ export function AdminApp() {
   const [message, setMessage] = useState("");
   const [invalid, setInvalid] = useState(false);
   const [expiredLink, setExpiredLink] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [formError, setFormError] = useState("");
   const [tab, setTab] = useState("roster");
   const [sport, setSport] = useState("all");
   const [stage, setStage] = useState("all");
@@ -131,14 +141,6 @@ export function AdminApp() {
     notes: "",
   });
 
-  async function loadSession() {
-    const response = await fetch("/api/admin/session");
-    const data = await response.json();
-    setAdmin(Boolean(data.admin));
-    setReady(true);
-    if (data.admin) await loadState();
-  }
-
   async function loadState() {
     const response = await fetch("/api/admin/state");
     if (!response.ok) return;
@@ -155,15 +157,26 @@ export function AdminApp() {
 
   useEffect(() => {
     const current = validatedAdminReturn(window.location.search);
-    if (current.review || current.tab) rememberAdminReturn(window.location.search);
-    const remembered = current.review || current.tab ? current : readRememberedAdminReturn();
-    if (remembered.review) setSelected(remembered.review);
-    if (remembered.tab) setTab(remembered.tab);
     setExpiredLink(new URLSearchParams(window.location.search).get("expired") === "1");
-    if ((remembered.review || remembered.tab) && !current.review && !current.tab) {
-      window.history.replaceState(null, "", adminReturnPath(remembered));
-    }
-    loadSession();
+    (async () => {
+      const response = await fetch("/api/admin/session");
+      const data = await response.json();
+      const signedIn = Boolean(data.admin);
+      if (!signedIn) {
+        if (current.review || current.tab) rememberAdminReturn(window.location.search);
+      } else {
+        const remembered = current.review || current.tab ? current : readRememberedAdminReturn();
+        if (remembered.review) setSelected(remembered.review);
+        if (remembered.tab) setTab(remembered.tab);
+        if ((remembered.review || remembered.tab) && !current.review && !current.tab) {
+          window.history.replaceState(null, "", adminReturnPath(remembered));
+        }
+        clearAdminReturn();
+      }
+      setAdmin(signedIn);
+      setReady(true);
+      if (signedIn) await loadState();
+    })();
   }, []);
 
   async function sendLink(event: FormEvent<HTMLFormElement>) {
@@ -175,15 +188,27 @@ export function AdminApp() {
     }
     setEmail(submitted);
     setInvalid(false);
+    setFormError("");
+    setSending(true);
     rememberAdminReturn(window.location.search);
-    const response = await fetch("/api/hub/magic", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: submitted }),
-    });
-    const data = await response.json();
-    setSent(true);
-    setMessage(data.message || data.error || "If this email is approved, a private sign-in link is on its way.");
+    try {
+      const response = await fetch("/api/hub/magic", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: submitted }),
+      });
+      const data = await response.json().catch(() => ({} as { message?: string; error?: string }));
+      if (!response.ok) {
+        setFormError(data.error || "Could not send the sign-in link.");
+        return;
+      }
+      setSent(true);
+      setMessage(data.message || "If this email is approved, a private sign-in link is on its way.");
+    } catch {
+      setFormError("Could not send the sign-in link.");
+    } finally {
+      setSending(false);
+    }
   }
 
   async function previewCreator(id: string) {
@@ -267,7 +292,8 @@ export function AdminApp() {
                     placeholder="you@example.com"
                   />
                   <p className="err">Please enter your email address.</p>
-                  <button type="submit" className="btn">Send sign-in link</button>
+                  {formError ? <p className="form-error" role="alert">{formError}</p> : null}
+                  <button type="submit" className="btn" disabled={sending}>{sending ? "Sending…" : "Send sign-in link"}</button>
                 </form>
               </>
             ) : (
