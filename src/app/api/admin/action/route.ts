@@ -1,6 +1,7 @@
 import { adminAuthorized } from "@/lib/auth";
 import { parseApplicationBody, saveApplication } from "@/lib/applications";
-import { sql } from "@/lib/db";
+import { sql, sqlOne } from "@/lib/db";
+import { scheduleCreatorMailBatch, sendCashBonusEmail, sendPayoutSentEmail } from "@/lib/creator-mail";
 import { assertSameOrigin, bad, cleanText, json, publicOrigin } from "@/lib/http";
 import { saveInstagramEmbedUrl } from "@/lib/instagram-embed";
 import { approveCreator, approveGiftOrder, declineCreator, declineGiftOrder, holdGiftOrder, invitePaid, inviteStage2, markCollabsInvited, markDispatched, markGiftDelivered, resendAcceptanceEmail } from "@/lib/program";
@@ -46,16 +47,52 @@ export async function POST(request: Request) {
       });
     }
     else if (action === "decline") await declineCreator(id, origin);
-    else if (action === "stage2") await inviteStage2(id, origin);
+    else if (action === "stage2") {
+      const result = await inviteStage2(id, origin);
+      return json({
+        ok: true,
+        email: result.email,
+        emailSent: result.emailSent,
+        message: result.emailSent
+          ? `Stage 2 invite sent to ${result.email}.`
+          : `Stage 2 unlocked, but the invite email to ${result.email} could not be sent.`,
+      });
+    }
     else if (action === "paid") {
       const months = Number(body?.months || 3);
       const terms = cleanText(body?.terms, 1000);
-      await invitePaid(id, origin, months, terms);
+      const result = await invitePaid(id, origin, months, terms);
+      return json({
+        ok: true,
+        email: result.email,
+        emailSent: result.emailSent,
+        message: result.emailSent
+          ? `Paid Ambassador invite sent to ${result.email}.`
+          : `Paid Ambassador unlocked, but the invite email to ${result.email} could not be sent.`,
+      });
     } else if (action === "approve_content" || action === "revise_content") {
       const note = cleanText(body?.note, 500);
       const status = action === "approve_content" ? "approved" : "changes";
+      const current = await sqlOne<{ id: string; creator_id: string; status: string }>(
+        "select id, creator_id, status from content_uploads where id = $1",
+        [id],
+      );
+      if (!current) throw new Error("Upload not found.");
+      if (current.status === status) return json({ ok: true });
       await sql("update content_uploads set status = $2, review_note = $3, reviewed_at = now() where id = $1", [id, status, note || null]);
+      await scheduleCreatorMailBatch({
+        type: status === "approved" ? "content_approved" : "content_changes",
+        creatorId: current.creator_id,
+        uploadId: current.id,
+        note: status === "changes" ? note : undefined,
+        origin,
+      }).catch(() => undefined);
     } else if (action === "toggle_scaled_ad") {
+      const current = await sqlOne<{ id: string; scaled_paid_ad: boolean }>(
+        "select id, scaled_paid_ad from content_uploads where id = $1",
+        [id],
+      );
+      if (!current) throw new Error("Upload not found.");
       await sql(
         `update content_uploads
          set scaled_paid_ad = not scaled_paid_ad,
@@ -63,6 +100,9 @@ export async function POST(request: Request) {
          where id = $1`,
         [id],
       );
+      if (!current.scaled_paid_ad) {
+        await sendCashBonusEmail(id, origin).catch(() => undefined);
+      }
     } else if (action === "approve_gift") {
       await approveGiftOrder(id);
     } else if (action === "hold_gift") {
@@ -72,7 +112,7 @@ export async function POST(request: Request) {
     } else if (action === "dispatch") {
       await markDispatched(id, cleanText(body?.tracking, 80), origin);
     } else if (action === "deliver") {
-      await markGiftDelivered(id);
+      await markGiftDelivered(id, origin);
     } else if (action === "set_instagram_embed") {
       await saveInstagramEmbedUrl(typeof body?.url === "string" ? body.url : "");
     } else if (action === "mark_collabs_invited") {
@@ -90,12 +130,13 @@ export async function POST(request: Request) {
       return json({ ok: true, ...result });
     } else if (action === "mark_paid") {
       const amount = Number(body?.amount);
-      await markCreatorPaid({
+      const paid = await markCreatorPaid({
         creatorId: id,
         amountCents: Number.isFinite(amount) ? Math.round(amount * 100) : 0,
         referenceNote: cleanText(body?.note, 200),
         paidAt: cleanText(body?.paidAt, 40) || undefined,
       });
+      await sendPayoutSentEmail({ creatorId: id, origin, ...paid }).catch(() => undefined);
     } else {
       return bad("Unknown action.");
     }
