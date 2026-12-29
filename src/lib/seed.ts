@@ -3,7 +3,50 @@ import path from "node:path";
 import { agreementHtml, agreementTitle } from "./agreements";
 import { rawSql } from "./db";
 
+const DEMO_CREATOR_IDS = ["cr_maya", "cr_noah", "cr_alex", "cr_priya", "cr_jordan"];
+
+function productionRuntime(): boolean {
+  return process.env.NODE_ENV === "production" || process.env.RENDER === "true" || Boolean(process.env.CURSOR_APP_ID?.trim());
+}
+
+export async function cleanupExampleSeedData(): Promise<void> {
+  if (!productionRuntime() || process.env.SEED_DEMO === "1") return;
+  const demo = await rawSql<{ id: string }>(
+    `select id from creators
+     where id = any($1::text[])
+       and email like '%@example.com'`,
+    [DEMO_CREATOR_IDS],
+  );
+  if (demo.length === 0) return;
+  const ids = demo.map((row) => row.id);
+  const uploads = await rawSql<{ id: string; asset_path: string | null }>(
+    "select id, asset_path from content_uploads where creator_id = any($1::text[])",
+    [ids],
+  );
+  const { unlink } = await import("node:fs/promises");
+  for (const upload of uploads) {
+    if (!upload.asset_path) continue;
+    await unlink(upload.asset_path).catch(() => undefined);
+  }
+  await rawSql("delete from email_log where creator_id = any($1::text[])", [ids]);
+  await rawSql("delete from content_uploads where creator_id = any($1::text[])", [ids]);
+  await rawSql("delete from gift_orders where creator_id = any($1::text[])", [ids]);
+  await rawSql("delete from contracts where creator_id = any($1::text[])", [ids]);
+  await rawSql("delete from magic_links where creator_id = any($1::text[])", [ids]);
+  await rawSql("delete from sessions where creator_id = any($1::text[])", [ids]);
+  await rawSql("delete from affiliate_orders where creator_id = any($1::text[])", [ids]);
+  await rawSql("delete from payouts where creator_id = any($1::text[])", [ids]);
+  await rawSql(
+    `delete from creators
+     where id = any($1::text[])
+       and email like '%@example.com'`,
+    [ids],
+  );
+}
+
 export async function seedIfEmpty(): Promise<void> {
+  const allowSeed = process.env.SEED_DEMO === "1" || process.env.NODE_ENV !== "production";
+  if (!allowSeed) return;
   const rows = await rawSql<{ count: string }>("select count(*)::text as count from creators");
   if (Number(rows[0]?.count || 0) > 0) return;
 

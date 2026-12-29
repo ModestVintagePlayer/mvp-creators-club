@@ -20,7 +20,7 @@ export type CreatorRow = {
   glove_size: string | null;
   glove_weight: string | null;
   glove_hand: string | null;
-  address_line: string;
+  address_line: string | null;
   city: string | null;
   region: string | null;
   postcode: string | null;
@@ -107,6 +107,19 @@ export async function currentAdmin(): Promise<boolean> {
     [sha256(token)],
   );
   return Boolean(session);
+}
+
+export async function adminAuthorized(request: Request): Promise<boolean> {
+  const header = request.headers.get("authorization");
+  const xKey = request.headers.get("x-admin-key");
+  if (header != null || xKey != null) {
+    const access = await getAdminAccessKey();
+    if (!access.key) return false;
+    const bearer = (header || "").toLowerCase().startsWith("bearer ") ? (header || "").slice(7).trim() : "";
+    const provided = bearer || (xKey || "").trim();
+    return Boolean(provided) && verifyAdminKey(provided, access.key);
+  }
+  return currentAdmin();
 }
 
 export async function destroySession(kind: "creator" | "admin"): Promise<void> {

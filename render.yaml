@@ -40,3 +40,9 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
+      - key: TEST_CREATOR_EMAILS
+        value: josh+test@themvp.co.nz
+      - key: MAX_VIDEO_BYTES
+        value: "524288000"
+      - key: MAX_IMAGE_BYTES
+        value: "26214400"

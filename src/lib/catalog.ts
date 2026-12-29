@@ -248,6 +248,10 @@ export function isRegion(value: string): value is Region {
   return value === "US" || value === "CA" || value === "AU";
 }
 
+export function isSport(value: string): value is Sport {
+  return value === "golf" || value === "boxing" || value === "racquet" || value === "lifestyle";
+}
+
 export function blockedForRegion(product: CatalogProduct, region: Region): boolean {
   return region !== "US" && product.usOnly;
 }

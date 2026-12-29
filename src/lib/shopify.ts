@@ -1,6 +1,6 @@
 import { FALLBACK_CATALOG, type CatalogProduct, isStage2Product, isUsOnlyProduct, sportFromShopify } from "./catalog";
 
-const API_VERSION = "2026-01";
+const API_VERSION = "2026-10";
 
 type ShopifyProductNode = {
   id: string;
@@ -348,40 +348,121 @@ function mailingAddress(input: {
   };
 }
 
-export async function completeGiftDraftOrder(draftId: string): Promise<{ orderId: string; orderName: string } | null> {
+export class GiftOrderIncompleteError extends Error {
+  draftId: string;
+  constructor(message: string, draftId: string) {
+    super(message);
+    this.name = "GiftOrderIncompleteError";
+    this.draftId = draftId;
+  }
+}
+
+function productionRuntime(): boolean {
+  return process.env.NODE_ENV === "production" || process.env.RENDER === "true" || Boolean(process.env.CURSOR_APP_ID?.trim());
+}
+
+function shopifyCreatorTag(prefix: string, raw: string): string {
+  let value = raw.replace(/,/g, "").trim();
+  if (!value) return "";
+  if (/^https?:\/\//i.test(value) || value.includes("/")) {
+    const path = value.replace(/^https?:\/\//i, "").split("?")[0].split("#")[0];
+    const parts = path.split("/").map((part) => part.trim()).filter(Boolean);
+    value = parts[parts.length - 1] || value;
+  }
+  value = value.replace(/^@/, "").replace(/,/g, "").trim();
+  if (!value) return "";
+  return `${prefix}${value}`.slice(0, 40);
+}
+
+export function isTestCreatorEmail(email: string): boolean {
+  const allowed = (process.env.TEST_CREATOR_EMAILS || "josh+test@themvp.co.nz")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  return allowed.includes(email.trim().toLowerCase());
+}
+
+async function shopCurrencyCode(): Promise<string> {
   try {
-    const data = await adminGraphql<{
-      draftOrderComplete: {
-        draftOrder: { id: string; name: string; order: { id: string; name: string } | null } | null;
-        userErrors: { field: string[] | null; message: string }[];
-      };
-    }>(
-      `mutation CompleteGiftDraft($id: ID!) {
-        draftOrderComplete(id: $id) {
-          draftOrder {
-            id
-            name
-            order { id name }
-          }
-          userErrors { field message }
+    const data = await adminGraphql<{ shop: { currencyCode: string } }>(`query ShopCurrency { shop { currencyCode } }`);
+    return data.shop.currencyCode || "USD";
+  } catch {
+    return "USD";
+  }
+}
+
+async function fetchDraftOrderState(draftId: string): Promise<{ orderId: string; orderName: string } | null> {
+  const data = await adminGraphql<{
+    draftOrder: { id: string; name: string; order: { id: string; name: string } | null } | null;
+  }>(
+    `query GiftDraftState($id: ID!) {
+      draftOrder(id: $id) {
+        id
+        name
+        order { id name }
+      }
+    }`,
+    { id: draftId },
+  );
+  const order = data.draftOrder?.order;
+  if (!order?.id || !order.name) return null;
+  return { orderId: order.id, orderName: order.name };
+}
+
+async function attemptCompleteDraft(draftId: string): Promise<{ orderId: string; orderName: string } | null> {
+  const data = await adminGraphql<{
+    draftOrderComplete: {
+      draftOrder: { id: string; name: string; order: { id: string; name: string } | null } | null;
+      userErrors: { field: string[] | null; message: string }[];
+    };
+  }>(
+    `mutation CompleteGiftDraft($id: ID!) {
+      draftOrderComplete(id: $id) {
+        draftOrder {
+          id
+          name
+          order { id name }
         }
-      }`,
-      { id: draftId },
-    );
-    const errors = data.draftOrderComplete.userErrors;
-    const order = data.draftOrderComplete.draftOrder?.order;
-    if (errors.length || !order) {
-      console.error(
-        "Shopify draftOrderComplete failed:",
-        errors.map((error) => error.message).join("; ") || "No order was returned",
-      );
-      return null;
-    }
-    return { orderId: order.id, orderName: order.name };
+        userErrors { field message }
+      }
+    }`,
+    { id: draftId },
+  );
+  const order = data.draftOrderComplete.draftOrder?.order;
+  if (order?.id && order.name) return { orderId: order.id, orderName: order.name };
+  const errors = data.draftOrderComplete.userErrors;
+  if (errors.length) {
+    console.error("Shopify draftOrderComplete failed:", errors.map((error) => error.message).join("; "));
+  }
+  return fetchDraftOrderState(draftId);
+}
+
+export async function completeGiftDraftOrder(draftId: string): Promise<{ orderId: string; orderName: string }> {
+  const existing = await fetchDraftOrderState(draftId).catch(() => null);
+  if (existing) return existing;
+
+  try {
+    const first = await attemptCompleteDraft(draftId);
+    if (first) return first;
   } catch (error) {
     console.error("Shopify draftOrderComplete failed:", error instanceof Error ? error.message : error);
-    return null;
+    const recovered = await fetchDraftOrderState(draftId).catch(() => null);
+    if (recovered) return recovered;
   }
+
+  try {
+    const retry = await attemptCompleteDraft(draftId);
+    if (retry) return retry;
+  } catch (error) {
+    console.error("Shopify draftOrderComplete retry failed:", error instanceof Error ? error.message : error);
+    const recovered = await fetchDraftOrderState(draftId).catch(() => null);
+    if (recovered) return recovered;
+  }
+
+  throw new GiftOrderIncompleteError(
+    "The Shopify gift order is still a draft and was not confirmed. MVP has been notified.",
+    draftId,
+  );
 }
 
 export async function createGiftDraftOrder(input: {
@@ -395,6 +476,8 @@ export async function createGiftDraftOrder(input: {
   shipping?: GiftShippingAddress | null;
   stage?: "s1" | "s2";
   note: string;
+  handle?: string | null;
+  existingDraftId?: string | null;
   adminApproved?: true;
   creatorApproved?: true;
 }): Promise<{ ref: string; draftId: string | null; orderId: string | null; mode: "shopify" | "preview" }> {
@@ -414,44 +497,76 @@ export async function createGiftDraftOrder(input: {
       valueType: "PERCENTAGE",
     },
   }));
-  if (!shopifyConfigured() || lineItems.some((line) => !line.variantId)) {
+  const missingVariant = lineItems.some((line) => !line.variantId);
+  if (!shopifyConfigured() || missingVariant) {
+    if (productionRuntime() || shopifyConfigured()) {
+      throw new Error(
+        missingVariant
+          ? "This gift cannot be placed because a Shopify variant ID is missing for one or more items."
+          : "Shopify is not configured, so this gift order cannot be placed.",
+      );
+    }
     const ref = `MVP-PREVIEW-${Date.now().toString().slice(-6)}`;
     return { ref, draftId: null, orderId: null, mode: "preview" };
   }
 
+  const handle = (input.handle || "").trim();
   const stageTag = input.stage === "s2" ? "stage-2" : "stage-1";
-  const data = await adminGraphql<{
-    draftOrderCreate: {
-      draftOrder: { id: string; name: string } | null;
-      userErrors: { field: string[] | null; message: string }[];
-    };
-  }>(
-    `mutation CreateGiftDraft($input: DraftOrderInput!) {
-      draftOrderCreate(input: $input) {
-        draftOrder { id name }
-        userErrors { field message }
-      }
-    }`,
-    {
-      input: {
-        email: input.email,
-        note: input.note,
-        tags: ["VIP", "MVP Creators Club", "Creator Gift", stageTag],
-        shippingAddress: mailingAddress(input),
-        lineItems,
+  const tags = ["VIP", "MVP Creators Club", "Creator Gift", stageTag];
+  const nameTag = shopifyCreatorTag("creator-name:", input.name);
+  if (nameTag) tags.push(nameTag);
+  const handleTag = shopifyCreatorTag("creator:", handle);
+  if (handleTag) tags.push(handleTag);
+  const testOrder = isTestCreatorEmail(input.email);
+  if (testOrder) tags.push("TEST ORDER - DO NOT SHIP");
+  const noteBase = input.note.includes("MVP Creators Club")
+    ? input.note
+    : `MVP Creators Club · ${input.note}`;
+  const noteWithName = input.name && !noteBase.includes(input.name) ? `${noteBase} · ${input.name}` : noteBase;
+  const noteWithCreator = handle && !noteWithName.includes(handle) ? `${noteWithName} · ${handle}` : noteWithName;
+  const note = testOrder ? `TEST ORDER - DO NOT SHIP · ${noteWithCreator}` : noteWithCreator;
+
+  let draftId = input.existingDraftId || "";
+  if (!draftId) {
+    const currencyCode = await shopCurrencyCode();
+    const data = await adminGraphql<{
+      draftOrderCreate: {
+        draftOrder: { id: string; name: string } | null;
+        userErrors: { field: string[] | null; message: string }[];
+      };
+    }>(
+      `mutation CreateGiftDraft($input: DraftOrderInput!) {
+        draftOrderCreate(input: $input) {
+          draftOrder { id name }
+          userErrors { field message }
+        }
+      }`,
+      {
+        input: {
+          email: input.email,
+          note,
+          tags,
+          shippingAddress: mailingAddress(input),
+          shippingLine: {
+            title: "Free VIP Shipping",
+            priceWithCurrency: { amount: "0.00", currencyCode },
+          },
+          lineItems,
+        },
       },
-    },
-  );
-  const errors = data.draftOrderCreate.userErrors;
-  if (errors.length || !data.draftOrderCreate.draftOrder) {
-    throw new Error(errors.map((e) => e.message).join("; ") || "Shopify draft order was not created");
+    );
+    const errors = data.draftOrderCreate.userErrors;
+    if (errors.length || !data.draftOrderCreate.draftOrder) {
+      throw new Error(errors.map((e) => e.message).join("; ") || "Shopify draft order was not created");
+    }
+    draftId = data.draftOrderCreate.draftOrder.id;
   }
-  const draft = data.draftOrderCreate.draftOrder;
-  const completed = await completeGiftDraftOrder(draft.id);
+
+  const completed = await completeGiftDraftOrder(draftId);
   return {
-    ref: completed?.orderName || draft.name,
-    draftId: draft.id,
-    orderId: completed?.orderId || null,
+    ref: completed.orderName,
+    draftId,
+    orderId: completed.orderId,
     mode: "shopify",
   };
 }

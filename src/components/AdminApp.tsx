@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { SPORT_NAMES, sportLabelList } from "@/lib/catalog";
-import { giftAwaitingAdmin, giftCanFulfil, giftStatusLabel } from "@/lib/gifts";
+import { giftAwaitingAdmin, giftCanFulfil, giftStatusLabel, shopifyAdminOrderUrl } from "@/lib/gifts";
+import { bagItemQuantity, formatUsd, parseStage1Bag } from "@/lib/creator-bag";
 import { socialLinks } from "@/lib/socials";
 
 type Creator = {
@@ -31,10 +32,11 @@ type Creator = {
   payout_email: string | null;
   next_steps_open: boolean | null;
   notes: string | null;
-  address_line: string;
+  content_links: string | null;
+  address_line: string | null;
   approved_at: string | null;
 };
-type Order = { id: string; creator_id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; status: string; tracking_number: string | null; created_at: string; variant_title: string | null };
+type Order = { id: string; creator_id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; created_at: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null };
 type Upload = { id: string; creator_id: string; kind: string; title: string; mime_type: string; status: string; created_at: string; scaled_paid_ad?: boolean; bonus_earned_at?: string | null };
 type Contract = { id: string; creator_id: string; title: string; reference: string; status: string; signed_at: string | null; created_at: string };
 type Email = { id: string; template: string; recipient: string; subject: string; status: string; provider: string; created_at: string; body_html: string };
@@ -68,6 +70,18 @@ export function AdminApp() {
   const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [payAmount, setPayAmount] = useState<Record<string, string>>({});
   const [payNote, setPayNote] = useState<Record<string, string>>({});
+  const [importOpen, setImportOpen] = useState(false);
+  const [importDraft, setImportDraft] = useState({
+    name: "",
+    email: "",
+    country: "US",
+    sports: "golf",
+    instagram: "",
+    tiktok: "",
+    youtube: "",
+    links: "",
+    notes: "",
+  });
 
   async function loadSession() {
     const response = await fetch("/api/admin/session");
@@ -217,9 +231,50 @@ export function AdminApp() {
             <p className="eyebrow">Triage</p>
             <h1 id="pendingQueueTitle">Pending <em>Requests</em></h1>
             <p>Approve or decline applications, then confirm the 10% follower code and gift-order next steps without leaving this queue.</p>
+            <button type="button" className="mini" onClick={() => setImportOpen((open) => !open)}>{importOpen ? "Close add applicant" : "Add applicant"}</button>
           </div>
           <span className="pending-count" aria-label={`${pendingCount} pending requests`}>{pendingCount}</span>
         </div>
+        {importOpen ? (
+          <form
+            className="import-applicant"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const ok = await act("import_applicant", "", {
+                name: importDraft.name,
+                email: importDraft.email,
+                country: importDraft.country,
+                sports: importDraft.sports.split(",").map((value) => value.trim()).filter(Boolean),
+                instagram: importDraft.instagram,
+                tiktok: importDraft.tiktok,
+                youtube: importDraft.youtube,
+                links: importDraft.links,
+                notes: importDraft.notes,
+                termsAccepted: true,
+              });
+              if (ok) {
+                setImportOpen(false);
+                setImportDraft({ name: "", email: "", country: "US", sports: "golf", instagram: "", tiktok: "", youtube: "", links: "", notes: "" });
+              }
+            }}
+          >
+            <p className="pending-k">Import a pending applicant. No emails are sent.</p>
+            <input required placeholder="Name" value={importDraft.name} onChange={(e) => setImportDraft({ ...importDraft, name: e.target.value })} />
+            <input required type="email" placeholder="Email" value={importDraft.email} onChange={(e) => setImportDraft({ ...importDraft, email: e.target.value })} />
+            <select value={importDraft.country} onChange={(e) => setImportDraft({ ...importDraft, country: e.target.value })}>
+              <option value="US">United States</option>
+              <option value="AU">Australia</option>
+              <option value="CA">Canada</option>
+            </select>
+            <input placeholder="Sports, comma separated: golf, boxing, racquet, lifestyle" value={importDraft.sports} onChange={(e) => setImportDraft({ ...importDraft, sports: e.target.value })} />
+            <input placeholder="Instagram" value={importDraft.instagram} onChange={(e) => setImportDraft({ ...importDraft, instagram: e.target.value })} />
+            <input placeholder="TikTok" value={importDraft.tiktok} onChange={(e) => setImportDraft({ ...importDraft, tiktok: e.target.value })} />
+            <input placeholder="YouTube" value={importDraft.youtube} onChange={(e) => setImportDraft({ ...importDraft, youtube: e.target.value })} />
+            <input placeholder="Portfolio links" value={importDraft.links} onChange={(e) => setImportDraft({ ...importDraft, links: e.target.value })} />
+            <textarea placeholder="Notes" value={importDraft.notes} onChange={(e) => setImportDraft({ ...importDraft, notes: e.target.value })} />
+            <button type="submit" className="mini solid">Save pending applicant</button>
+          </form>
+        ) : null}
         {pendingCount === 0 ? <p className="pending-empty">No pending applications or gift orders.</p> : null}
         <div className="pending-list">
           {pendingApplications.map((c) => (
@@ -231,7 +286,9 @@ export function AdminApp() {
                 <p className="pending-k">Pending application</p>
                 <h2>{c.full_name}</h2>
                 <p className="pending-meta">{c.email} · {c.country} · {sportLabelList(c.sports || [])}</p>
-                <p className="pending-meta">{c.stage1_product_title || "No Stage 1 Creator Bag"}{c.stage1_variant_title && !(c.stage1_product_title || "").includes(" + ") ? ` · ${c.stage1_variant_title}` : ""}</p>
+                <p className="pending-meta">{c.stage1_product_title || "Choose your Creator Pack in the Creator Hub"}{c.stage1_variant_title && !(c.stage1_product_title || "").includes(" + ") ? ` · ${c.stage1_variant_title}` : ""}</p>
+                {c.notes ? <p className="pending-meta">{c.notes}</p> : null}
+                {c.content_links ? <p className="pending-meta">{c.content_links}</p> : null}
                 <p className="pending-meta">{c.terms_accepted_at ? `Terms accepted ${new Date(c.terms_accepted_at).toLocaleString()}` : "Terms timestamp not recorded"}</p>
                 <SocialLinks creator={c} />
               </div>
@@ -410,8 +467,9 @@ export function AdminApp() {
                     <div className="hd">{current.email}</div>
                     <SocialLinks creator={current} />
                     <div className="d-meta"><span className="badge">{STAGE_LABEL[current.stage]}</span><span className="loc">{current.location_label || current.country}</span></div>
-                    <p className="hd">{current.address_line}</p>
-                    {current.stage1_product_title ? <p className="hd">Stage 1 Creator Bag: {current.stage1_product_title}{current.stage1_variant_title && !current.stage1_product_title.includes(" + ") ? ` · ${current.stage1_variant_title}` : ""}</p> : null}
+                    <p className="hd">{current.address_line || "Address chosen in the Creator Hub"}</p>
+                    <p className="hd">Stage 1 Creator Pack: {current.stage1_product_title || "Choose your Creator Pack in the Creator Hub"}{current.stage1_variant_title && current.stage1_product_title && !current.stage1_product_title.includes(" + ") ? ` · ${current.stage1_variant_title}` : ""}</p>
+                    {current.content_links ? <p className="hd">{current.content_links}</p> : null}
                     {current.terms_accepted_at ? <p className="hd">Terms accepted: {new Date(current.terms_accepted_at).toLocaleString()}</p> : null}
                     {current.stage !== "pending" && current.stage !== "declined" ? (
                       <button type="button" className="mini" onClick={() => previewCreator(current.id)}>Preview as Creator</button>
@@ -447,7 +505,7 @@ export function AdminApp() {
                     {orders.filter((o) => o.creator_id === current.id).map((o) => (
                       <div className="g-row" key={o.id}>
                         <div className="thumb">{o.product_image ? <img src={o.product_image} alt="" /> : null}</div>
-                        <div><div className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div><div className="m">{o.shopify_order_ref || "Awaiting Shopify order"} · {giftStatusLabel(o.status)}</div></div>
+                        <div><div className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div><div className="m">{o.shopify_order_ref || "Awaiting Shopify order"} · {giftStatusLabel(o.status)}</div>{shopifyAdminOrderUrl(o.shopify_order_id) ? <a className="hd" href={shopifyAdminOrderUrl(o.shopify_order_id) || "#"} target="_blank" rel="noreferrer">Open in Shopify admin</a> : null}</div>
                         {giftAwaitingAdmin(o.status) ? (
                           <div className="acts">
                             <button type="button" className="mini solid" onClick={() => act("approve_gift", o.id)}>Approve &amp; Create Shopify Gift Order</button>
@@ -489,16 +547,23 @@ export function AdminApp() {
             <div className="view-head"><div><p className="eyebrow">Gifts Received</p><h1>Gifted <em>pieces</em></h1><p>Approved creators place $0 VIP Shopify orders from the Creator Hub. Any leftover pending requests can still be approved here.</p></div></div>
             <div className="panel">
               <table className="desk gift-tbl">
-                <thead><tr><th>Product</th><th>Creator</th><th>Stage</th><th>Order</th><th>Status</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Order</th><th>Date</th><th>Creator</th><th>Items</th><th>Shipping</th><th>Status</th><th>Actions</th></tr></thead>
                 <tbody>
                   {orders.map((o) => {
                     const creator = creators.find((c) => c.id === o.creator_id);
+                    const items = parseStage1Bag(o.bag_json);
+                    const adminUrl = shopifyAdminOrderUrl(o.shopify_order_id);
                     return (
                       <tr key={o.id} className={giftAwaitingAdmin(o.status) ? "gift-pending" : undefined}>
-                        <td><div className="prod"><div className="thumb">{o.product_image ? <img src={o.product_image} alt="" /> : null}</div><span className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</span></div></td>
-                        <td>{creator?.full_name}{creator ? <SocialLinks creator={creator} /> : null}</td>
-                        <td>{o.stage === "s2" ? "Stage 2" : "Stage 1"}</td>
-                        <td>{o.shopify_order_ref || "—"}</td>
+                        <td>{o.shopify_order_ref || "—"}{adminUrl ? <div><a href={adminUrl} target="_blank" rel="noreferrer">Open in Shopify admin</a></div> : null}</td>
+                        <td>{o.created_at ? new Date(o.created_at).toLocaleString() : "—"}</td>
+                        <td>{creator?.full_name}<div className="hd">{creator?.email}</div>{creator ? <SocialLinks creator={creator} /> : null}</td>
+                        <td>
+                          {items.length > 0 ? items.map((item) => (
+                            <div key={`${item.productId}-${item.variantId}`}>{item.productTitle}{item.variantTitle ? ` · ${item.variantTitle}` : ""} × {bagItemQuantity(item)} · ${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP</div>
+                          )) : <div>{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div>}
+                        </td>
+                        <td style={{ whiteSpace: "pre-line" }}>{o.shipping_address || "—"}</td>
                         <td>{giftStatusLabel(o.status)}{o.tracking_number ? ` · ${o.tracking_number}` : ""}</td>
                         <td>
                           <div className="acts">
@@ -527,8 +592,13 @@ export function AdminApp() {
                   const creator = creators.find((c) => c.id === o.creator_id);
                   return (
                     <article className={`mrow${giftAwaitingAdmin(o.status) ? " gift-pending" : ""}`} key={o.id}>
-                      <div className="t">{o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div>
-                      <div className="m">{creator?.full_name} · {o.stage === "s2" ? "Stage 2" : "Stage 1"} · {o.shopify_order_ref || "Awaiting Shopify order"} · {giftStatusLabel(o.status)}{o.tracking_number ? ` · ${o.tracking_number}` : ""}</div>
+                      <div className="t">{o.shopify_order_ref || "Awaiting Shopify order"} · {o.product_title}{o.variant_title ? ` · ${o.variant_title}` : ""}</div>
+                      <div className="m">{creator?.full_name} · {creator?.email} · {o.created_at ? new Date(o.created_at).toLocaleString() : ""} · {giftStatusLabel(o.status)}{o.tracking_number ? ` · ${o.tracking_number}` : ""}</div>
+                      {parseStage1Bag(o.bag_json).map((item) => (
+                        <div className="m" key={`${o.id}-${item.productId}-${item.variantId}`}>{item.productTitle} × {bagItemQuantity(item)} · ${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP</div>
+                      ))}
+                      {o.shipping_address ? <div className="m" style={{ whiteSpace: "pre-line" }}>{o.shipping_address}</div> : null}
+                      {shopifyAdminOrderUrl(o.shopify_order_id) ? <p><a href={shopifyAdminOrderUrl(o.shopify_order_id) || "#"} target="_blank" rel="noreferrer">Open in Shopify admin</a></p> : null}
                       {creator ? <SocialLinks creator={creator} /> : null}
                       <div className="acts">
                         {giftAwaitingAdmin(o.status) ? (

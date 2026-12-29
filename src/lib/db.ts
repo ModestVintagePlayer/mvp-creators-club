@@ -72,7 +72,8 @@ export async function sqlOne<T = Record<string, unknown>>(text: string, params: 
 async function ready(): Promise<void> {
   cache.dbReady ??= (async () => {
     await runQuery("select 1");
-    const { seedIfEmpty } = await import("./seed");
+    const { cleanupExampleSeedData, seedIfEmpty } = await import("./seed");
+    await cleanupExampleSeedData();
     await seedIfEmpty();
   })().catch((error: unknown) => {
     cache.dbReady = undefined;

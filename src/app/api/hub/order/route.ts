@@ -10,16 +10,24 @@ import {
 } from "@/lib/creator-bag";
 import { sql, sqlOne } from "@/lib/db";
 import { sendAndLog } from "@/lib/email";
-import { GIFT_APPROVING, GIFT_DECLINED, GIFT_PLACED } from "@/lib/gifts";
+import { GIFT_APPROVING, GIFT_CANCELLED, GIFT_DECLINED, GIFT_PLACED, giftOrderOpen } from "@/lib/gifts";
 import { assertSameOrigin, bad, cleanText, json, publicOrigin } from "@/lib/http";
 import { newId } from "@/lib/ids";
 import { adminNotificationEmail } from "@/lib/admin-notify";
-import { giftOrderPlacedEmail } from "@/lib/mail-templates";
+import { giftOrderFailedEmail, giftOrderPlacedEmail } from "@/lib/mail-templates";
 import { formatShippingAddress, parseShippingDetails, shippingMissing } from "@/lib/shipping";
-import { createGiftDraftOrder, loadCatalog } from "@/lib/shopify";
+import { createGiftDraftOrder, GiftOrderIncompleteError, loadCatalog } from "@/lib/shopify";
 import { giftLabel, resolveChosenVariant } from "@/lib/variants";
 
 export const dynamic = "force-dynamic";
+
+type ExistingOrder = {
+  id: string;
+  status: string;
+  shopify_order_ref: string | null;
+  shopify_draft_id: string | null;
+  shopify_order_id: string | null;
+};
 
 export async function POST(request: Request) {
   const blocked = assertSameOrigin(request);
@@ -53,21 +61,24 @@ export async function POST(request: Request) {
     return bad("Stage 2 is not unlocked yet.");
   }
 
-  const existing = await sqlOne<{ id: string; status: string; shopify_order_ref: string | null }>(
-    "select id, status, shopify_order_ref from gift_orders where creator_id = $1 and stage = $2",
+  const existing = await sqlOne<ExistingOrder>(
+    "select id, status, shopify_order_ref, shopify_draft_id, shopify_order_id from gift_orders where creator_id = $1 and stage = $2",
     [creator.id, stage],
   );
-  if (existing && existing.status !== GIFT_DECLINED) {
+  if (existing && giftOrderOpen(existing.status) && existing.status !== GIFT_APPROVING) {
     return bad(
       existing.shopify_order_ref
         ? `This gift order has already been placed as ${existing.shopify_order_ref}.`
         : "This gift order has already been placed.",
     );
   }
+  if (existing?.status === GIFT_APPROVING && existing.shopify_order_id) {
+    return bad(`This gift order has already been placed as ${existing.shopify_order_ref || existing.shopify_order_id}.`);
+  }
 
   const shipping = parseShippingDetails(body, {
     fullName: creator.full_name,
-    addressLine: creator.address_line,
+    addressLine: creator.address_line || "",
     city: creator.city,
     region: creator.region,
     postcode: creator.postcode,
@@ -79,6 +90,9 @@ export async function POST(request: Request) {
 
   const catalog = await loadCatalog();
   const id = existing?.id || newId("go");
+  const retrying = existing?.status === GIFT_APPROVING;
+  const reopen = existing?.status === GIFT_DECLINED || existing?.status === GIFT_CANCELLED;
+  const restoreStatus = reopen ? existing?.status || GIFT_DECLINED : null;
 
   if (stage === "s1") {
     const rawItems = Array.isArray(body?.items) ? (body.items as Stage1BagInput[]) : [];
@@ -99,7 +113,7 @@ export async function POST(request: Request) {
           : creator.stage1_product_id
             ? [{ productId: creator.stage1_product_id, variantId: cleanText(body?.variantId, 180) || creator.stage1_variant_id || "", quantity: 1 }]
             : [];
-    if (bagInputs.length === 0) return bad("Please add at least one Stage 1 Creator Bag item.");
+    if (bagInputs.length === 0) return bad("Please add at least one Stage 1 Creator Pack item.");
 
     const resolved = resolveStage1BagItems(catalog.products, bagInputs);
     if (resolved.error) return bad(resolved.error);
@@ -110,7 +124,7 @@ export async function POST(request: Request) {
     const label = bagLabel(resolved.items);
     const lineItems = resolved.items.map((item) => {
       const product = catalog.products.find((entry) => entry.id === item.productId);
-      if (!product) throw new Error("Please choose Stage 1 Creator Bag items from the current catalog.");
+      if (!product) throw new Error("Please choose Stage 1 Creator Pack items from the current catalog.");
       return { product, variantId: item.shopifyVariantId, quantity: bagItemQuantity(item) };
     });
 
@@ -130,25 +144,35 @@ export async function POST(request: Request) {
       ],
     );
 
-    const claimed = await claimGiftOrder({
-      id,
-      existingDeclined: Boolean(existing),
-      creatorId: creator.id,
-      stage,
-      productId: first.productId,
-      productTitle: label,
-      productImage: first.productImage,
-      shopifyVariantId: first.shopifyVariantId,
-      address,
-      variantId: first.variantId,
-      variantTitle: first.variantTitle,
-      variantOptions: JSON.stringify(first.variantOptions || {}),
-      bagJson: JSON.stringify(resolved.items),
-    });
-    if (!claimed) return bad("This gift order has already been placed.");
+    if (!retrying) {
+      const claimed = await claimGiftOrder({
+        id,
+        reopen,
+        previousStatus: existing?.status || null,
+        creatorId: creator.id,
+        stage,
+        productId: first.productId,
+        productTitle: label,
+        productImage: first.productImage,
+        shopifyVariantId: first.shopifyVariantId,
+        address,
+        variantId: first.variantId,
+        variantTitle: first.variantTitle,
+        variantOptions: JSON.stringify(first.variantOptions || {}),
+        bagJson: JSON.stringify(resolved.items),
+      });
+      if (!claimed) return bad("This gift order has already been placed.");
+    }
 
-    try {
-      const shopify = await createGiftDraftOrder({
+    return finishShopifyOrder({
+      request,
+      creator,
+      id,
+      restoreStatus,
+      existingDraftId: retrying ? existing?.shopify_draft_id : null,
+      stageLabel: "Stage 1",
+      productLabel: label,
+      shopifyInput: {
         email: creator.email,
         name: `${shipping.firstName} ${shipping.lastName}`.trim(),
         address,
@@ -158,31 +182,11 @@ export async function POST(request: Request) {
         lineItems,
         shipping,
         stage: "s1",
-        note: `MVP Creators Club Stage 1 Creator Bag for ${creator.full_name} · ${label}`,
+        handle: creator.handle || creator.instagram,
+        note: `MVP Creators Club Stage 1 Creator Pack for ${creator.full_name} · ${label}`,
         creatorApproved: true,
-      });
-      await sql(
-        `update gift_orders set status = $2, shopify_draft_id = $3, shopify_order_ref = $4, mode = $5 where id = $1`,
-        [id, GIFT_PLACED, shopify.draftId, shopify.ref, shopify.mode],
-      );
-      await notifyPlaced({
-        request,
-        creator,
-        stage: "Stage 1",
-        product: label,
-        orderRef: shopify.ref,
-      });
-      return json({
-        ok: true,
-        id,
-        status: GIFT_PLACED,
-        orderRef: shopify.ref,
-        message: `Order confirmed ${shopify.ref}. Your $0 VIP Creator Pack is ready for fulfilment.`,
-      });
-    } catch (error) {
-      await releaseClaim(id, Boolean(existing));
-      return bad(error instanceof Error ? error.message : "The Shopify gift order could not be created.");
-    }
+      },
+    });
   }
 
   const requestedProductId = cleanText(body?.productId, 120);
@@ -209,25 +213,35 @@ export async function POST(request: Request) {
     product.title,
   ]);
 
-  const claimed = await claimGiftOrder({
-    id,
-    existingDeclined: Boolean(existing),
-    creatorId: creator.id,
-    stage,
-    productId: product.id,
-    productTitle: product.title,
-    productImage: product.image,
-    shopifyVariantId: chosen.variant.shopifyVariantId ?? product.shopifyVariantId ?? null,
-    address,
-    variantId: chosen.variant.id,
-    variantTitle,
-    variantOptions: JSON.stringify(chosen.variant.options || {}),
-    bagJson: null,
-  });
-  if (!claimed) return bad("This gift order has already been placed.");
+  if (!retrying) {
+    const claimed = await claimGiftOrder({
+      id,
+      reopen,
+      previousStatus: existing?.status || null,
+      creatorId: creator.id,
+      stage,
+      productId: product.id,
+      productTitle: product.title,
+      productImage: product.image,
+      shopifyVariantId: chosen.variant.shopifyVariantId ?? product.shopifyVariantId ?? null,
+      address,
+      variantId: chosen.variant.id,
+      variantTitle,
+      variantOptions: JSON.stringify(chosen.variant.options || {}),
+      bagJson: null,
+    });
+    if (!claimed) return bad("This gift order has already been placed.");
+  }
 
-  try {
-    const shopify = await createGiftDraftOrder({
+  return finishShopifyOrder({
+    request,
+    creator,
+    id,
+    restoreStatus,
+    existingDraftId: retrying ? existing?.shopify_draft_id : null,
+    stageLabel: "Stage 2",
+    productLabel: giftLabel(product.title, variantTitle),
+    shopifyInput: {
       email: creator.email,
       name: `${shipping.firstName} ${shipping.lastName}`.trim(),
       address,
@@ -236,30 +250,71 @@ export async function POST(request: Request) {
       variantId: chosen.variant.shopifyVariantId ?? product.shopifyVariantId ?? null,
       shipping,
       stage: "s2",
+      handle: creator.handle || creator.instagram,
       note: `MVP Creators Club Stage 2 gift for ${creator.full_name} · ${giftLabel(product.title, variantTitle)}`,
       creatorApproved: true,
+    },
+  });
+}
+
+async function finishShopifyOrder(input: {
+  request: Request;
+  creator: { id: string; full_name: string; email: string; instagram: string | null; tiktok: string | null; youtube: string | null };
+  id: string;
+  restoreStatus: string | null;
+  existingDraftId?: string | null;
+  stageLabel: string;
+  productLabel: string;
+  shopifyInput: Parameters<typeof createGiftDraftOrder>[0];
+}) {
+  try {
+    const shopify = await createGiftDraftOrder({
+      ...input.shopifyInput,
+      existingDraftId: input.existingDraftId,
     });
+    if (shopify.mode === "shopify" && !shopify.orderId) {
+      throw new GiftOrderIncompleteError(
+        "The Shopify gift order is still a draft and was not confirmed. MVP has been notified.",
+        shopify.draftId || "",
+      );
+    }
     await sql(
-      `update gift_orders set status = $2, shopify_draft_id = $3, shopify_order_ref = $4, mode = $5 where id = $1`,
-      [id, GIFT_PLACED, shopify.draftId, shopify.ref, shopify.mode],
+      `update gift_orders set status = $2, shopify_draft_id = $3, shopify_order_ref = $4, shopify_order_id = $5, mode = $6 where id = $1`,
+      [input.id, GIFT_PLACED, shopify.draftId, shopify.ref, shopify.orderId, shopify.mode],
     );
     await notifyPlaced({
-      request,
-      creator,
-      stage: "Stage 2",
-      product: giftLabel(product.title, variantTitle),
+      request: input.request,
+      creator: input.creator,
+      stage: input.stageLabel,
+      product: input.productLabel,
       orderRef: shopify.ref,
     });
     return json({
       ok: true,
-      id,
+      id: input.id,
       status: GIFT_PLACED,
       orderRef: shopify.ref,
-      message: `Order confirmed ${shopify.ref}. Your $0 VIP Stage 2 gift is ready for fulfilment.`,
+      message: `Order confirmed ${shopify.ref}. Your $0 VIP Creator Pack is ready for fulfilment.`,
     });
   } catch (error) {
-    await releaseClaim(id, Boolean(existing));
-    return bad(error instanceof Error ? error.message : "The Shopify gift order could not be created.");
+    const message = error instanceof Error ? error.message : "The Shopify gift order could not be created.";
+    if (error instanceof GiftOrderIncompleteError && error.draftId) {
+      await sql("update gift_orders set shopify_draft_id = $2, status = $3 where id = $1", [
+        input.id,
+        error.draftId,
+        GIFT_APPROVING,
+      ]);
+    } else {
+      await releaseClaim(input.id, input.restoreStatus);
+    }
+    await notifyFailed({
+      request: input.request,
+      creator: input.creator,
+      stage: input.stageLabel,
+      product: input.productLabel,
+      error: message,
+    });
+    return bad(message);
   }
 }
 
@@ -276,7 +331,8 @@ async function persistCreatorShipping(
 
 async function claimGiftOrder(input: {
   id: string;
-  existingDeclined: boolean;
+  reopen: boolean;
+  previousStatus: string | null;
   creatorId: string;
   stage: "s1" | "s2";
   productId: string;
@@ -289,11 +345,11 @@ async function claimGiftOrder(input: {
   variantOptions: string;
   bagJson: string | null;
 }): Promise<boolean> {
-  if (input.existingDeclined) {
+  if (input.reopen) {
     const updated = await sqlOne<{ id: string }>(
       `update gift_orders set
         product_id = $2, product_title = $3, product_image = $4, shopify_variant_id = $5,
-        shopify_draft_id = null, shopify_order_ref = null, status = $6, shipping_address = $7,
+        shopify_draft_id = null, shopify_order_ref = null, shopify_order_id = null, status = $6, shipping_address = $7,
         mode = 'awaiting', variant_id = $8, variant_title = $9, variant_options = $10, bag_json = $11,
         tracking_number = null, tracking_url = null, shipped_at = null, delivered_at = null
        where id = $1 and status = $12
@@ -310,7 +366,7 @@ async function claimGiftOrder(input: {
         input.variantTitle,
         input.variantOptions,
         input.bagJson,
-        GIFT_DECLINED,
+        input.previousStatus,
       ],
     );
     return Boolean(updated);
@@ -343,9 +399,9 @@ async function claimGiftOrder(input: {
   }
 }
 
-async function releaseClaim(id: string, restoreDeclined: boolean) {
-  if (restoreDeclined) {
-    await sql("update gift_orders set status = $2 where id = $1 and status = $3", [id, GIFT_DECLINED, GIFT_APPROVING]);
+async function releaseClaim(id: string, restoreStatus: string | null) {
+  if (restoreStatus) {
+    await sql("update gift_orders set status = $2 where id = $1 and status = $3", [id, restoreStatus, GIFT_APPROVING]);
     return;
   }
   await sql("delete from gift_orders where id = $1 and status = $2", [id, GIFT_APPROVING]);
@@ -369,6 +425,25 @@ async function notifyPlaced(input: {
     instagram: input.creator.instagram,
     tiktok: input.creator.tiktok,
     youtube: input.creator.youtube,
+  });
+  await sendAndLog({ template: "gift_order_placed", to: adminNotificationEmail(), creatorId: input.creator.id, ...ping }).catch(() => undefined);
+}
+
+async function notifyFailed(input: {
+  request: Request;
+  creator: { id: string; full_name: string; email: string };
+  stage: string;
+  product: string;
+  error: string;
+}) {
+  const origin = publicOrigin(input.request);
+  const ping = giftOrderFailedEmail({
+    name: input.creator.full_name,
+    email: input.creator.email,
+    stage: input.stage,
+    product: input.product,
+    error: input.error,
+    reviewUrl: `${origin}/admin?tab=gifts`,
   });
   await sendAndLog({ template: "gift_order_placed", to: adminNotificationEmail(), creatorId: input.creator.id, ...ping }).catch(() => undefined);
 }

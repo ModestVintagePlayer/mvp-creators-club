@@ -24,7 +24,7 @@ export function agreementHtml(input: {
   const name = escapeHtml(input.creatorName);
   const email = escapeHtml(input.email);
   const sports = escapeHtml(input.sports);
-  const product = escapeHtml(input.productTitle || "Selected MVP piece");
+  const product = escapeHtml(input.productTitle || "Choose your Creator Pack in the Creator Hub");
   const ref = escapeHtml(input.reference);
   const signed = input.signedName
     ? `<p><strong>Signed electronically by</strong> ${escapeHtml(input.signedName)} on ${escapeHtml(input.signedAt || "")}${input.signedIp ? ` · IP ${escapeHtml(input.signedIp)}` : ""}.</p>`
@@ -32,8 +32,8 @@ export function agreementHtml(input: {
 
   const stage1 = `
     <p>This Stage 1 Creator Agreement is between Modest Vintage Player ("MVP") and ${name} (${email}).</p>
-    <p>Sport(s): ${sports}. Stage 1 Creator Bag: ${product}.</p>
-    <p>The Stage 1 Creator Bag may include any mix of eligible items totalling US$250 RRP or under. Mix-and-match is allowed across Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle, including more than one of the same piece.</p>
+    <p>Sport(s): ${sports}. Stage 1 Creator Pack: ${product}.</p>
+    <p>The Stage 1 Creator Pack may include any mix of eligible items totalling US$250 RRP or under. Mix-and-match is allowed across Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle, including more than one of the same piece.</p>
     <h2>Stage 1 deliverables</h2>
     <p>Within 45 days of receiving the gifted gear, the creator will upload 5 unique stills of the product in use, plus either 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds. Files must be clean, with no baked-in text or copyrighted music overlays. A public social post is not required. Sharing the 10% follower code is optional and earns 15% commission on resulting orders.</p>
     <h2>Commercial terms</h2>
