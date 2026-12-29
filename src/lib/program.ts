@@ -19,9 +19,15 @@ import { giftLabel } from "./variants";
 import { ensureCreatorDiscount, referralLink } from "./discounts";
 
 export async function nextReference(): Promise<string> {
-  const row = await sqlOne<{ count: string }>("select count(*)::text as count from contracts");
-  const n = 200 + Number(row?.count || 0);
-  return `MVP-AC-0${n}`;
+  const rows = await sql<{ reference: string }>("select reference from contracts");
+  let highest = 199;
+  for (const row of rows) {
+    const match = String(row.reference || "").match(/MVP-AC-0*(\d+)/i);
+    if (!match) continue;
+    const value = Number(match[1]);
+    if (Number.isFinite(value)) highest = Math.max(highest, value);
+  }
+  return `MVP-AC-0${highest + 1}`;
 }
 
 export async function createContract(creator: CreatorRow, kind: AgreementKind, extra?: { productTitle?: string | null; months?: number | null; terms?: string | null }): Promise<string> {

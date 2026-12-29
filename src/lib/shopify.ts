@@ -361,6 +361,19 @@ function productionRuntime(): boolean {
   return process.env.NODE_ENV === "production" || process.env.RENDER === "true" || Boolean(process.env.CURSOR_APP_ID?.trim());
 }
 
+function shopifyCreatorTag(prefix: string, raw: string): string {
+  let value = raw.replace(/,/g, "").trim();
+  if (!value) return "";
+  if (/^https?:\/\//i.test(value) || value.includes("/")) {
+    const path = value.replace(/^https?:\/\//i, "").split("?")[0].split("#")[0];
+    const parts = path.split("/").map((part) => part.trim()).filter(Boolean);
+    value = parts[parts.length - 1] || value;
+  }
+  value = value.replace(/^@/, "").replace(/,/g, "").trim();
+  if (!value) return "";
+  return `${prefix}${value}`.slice(0, 40);
+}
+
 export function isTestCreatorEmail(email: string): boolean {
   const allowed = (process.env.TEST_CREATOR_EMAILS || "josh+test@themvp.co.nz")
     .split(",")
@@ -497,16 +510,20 @@ export async function createGiftDraftOrder(input: {
     return { ref, draftId: null, orderId: null, mode: "preview" };
   }
 
-  const handle = (input.handle || "").replace(/^@/, "").trim();
+  const handle = (input.handle || "").trim();
   const stageTag = input.stage === "s2" ? "stage-2" : "stage-1";
-  const tags = ["VIP", "MVP Creators Club", "Creator Gift", stageTag, `creator-name:${input.name}`];
-  if (handle) tags.push(`creator:${handle}`);
+  const tags = ["VIP", "MVP Creators Club", "Creator Gift", stageTag];
+  const nameTag = shopifyCreatorTag("creator-name:", input.name);
+  if (nameTag) tags.push(nameTag);
+  const handleTag = shopifyCreatorTag("creator:", handle);
+  if (handleTag) tags.push(handleTag);
   const testOrder = isTestCreatorEmail(input.email);
   if (testOrder) tags.push("TEST ORDER - DO NOT SHIP");
   const noteBase = input.note.includes("MVP Creators Club")
     ? input.note
     : `MVP Creators Club · ${input.note}`;
-  const noteWithCreator = handle && !noteBase.includes(handle) ? `${noteBase} · @${handle}` : noteBase;
+  const noteWithName = input.name && !noteBase.includes(input.name) ? `${noteBase} · ${input.name}` : noteBase;
+  const noteWithCreator = handle && !noteWithName.includes(handle) ? `${noteWithName} · ${handle}` : noteWithName;
   const note = testOrder ? `TEST ORDER - DO NOT SHIP · ${noteWithCreator}` : noteWithCreator;
 
   let draftId = input.existingDraftId || "";

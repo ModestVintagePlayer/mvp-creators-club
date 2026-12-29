@@ -110,13 +110,16 @@ export async function currentAdmin(): Promise<boolean> {
 }
 
 export async function adminAuthorized(request: Request): Promise<boolean> {
-  if (await currentAdmin()) return true;
-  const access = await getAdminAccessKey();
-  if (!access.key) return false;
-  const header = request.headers.get("authorization") || "";
-  const bearer = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
-  const provided = bearer || request.headers.get("x-admin-key")?.trim() || "";
-  return Boolean(provided) && verifyAdminKey(provided, access.key);
+  const header = request.headers.get("authorization");
+  const xKey = request.headers.get("x-admin-key");
+  if (header != null || xKey != null) {
+    const access = await getAdminAccessKey();
+    if (!access.key) return false;
+    const bearer = (header || "").toLowerCase().startsWith("bearer ") ? (header || "").slice(7).trim() : "";
+    const provided = bearer || (xKey || "").trim();
+    return Boolean(provided) && verifyAdminKey(provided, access.key);
+  }
+  return currentAdmin();
 }
 
 export async function destroySession(kind: "creator" | "admin"): Promise<void> {
