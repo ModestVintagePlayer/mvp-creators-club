@@ -180,6 +180,22 @@ td.r,th.r{text-align:right}
 .ccard .ty{font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}
 .ccard .t{font-family:var(--serif);font-size:20px;color:var(--green);line-height:1.2;margin-top:6px}
 .ccard .m{font-size:12.5px;color:var(--muted);margin-top:4px}
+.gift-tracking{display:grid;gap:8px;margin:8px 0;max-width:100%}
+.gift-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0;padding:0;list-style:none}
+.gift-steps li{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;text-align:center}
+.gift-steps li:not(:last-child)::after{content:"";position:absolute;top:4px;left:calc(50% + 7px);right:calc(-50% + 7px);height:1px;background:var(--line2)}
+.gift-steps li.done:not(:last-child)::after,.gift-steps li.current:not(:last-child)::after{background:var(--green)}
+.gift-step-dot{width:9px;height:9px;border-radius:50%;border:1px solid var(--green);background:var(--cream);z-index:1}
+.gift-steps li.done .gift-step-dot,.gift-steps li.current .gift-step-dot{background:var(--green)}
+.gift-step-label{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);line-height:1.2}
+.gift-steps li.done .gift-step-label,.gift-steps li.current .gift-step-label{color:var(--green)}
+.gift-shipment{padding:6px 0 0;border-top:1px solid var(--line);display:grid;gap:6px}
+.gift-shipment-status{margin:0;color:var(--green);font-size:12px}
+.gift-track-row{display:grid;gap:4px}
+.gift-track-line,.gift-track-pending,.gift-track-eta{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere;word-break:break-word}
+.gift-track-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border:1px solid var(--green);color:var(--green);text-decoration:none;font-size:12px;letter-spacing:.06em;width:fit-content;max-width:100%}
+.gift-tracking.compact{gap:6px;margin:6px 0}
+.gift-tracking.compact .gift-shipment{padding-top:6px}
 .ccard .foot{margin-top:auto;padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .ccard .btns{display:flex;gap:6px;flex-wrap:wrap;width:100%}
 .ccard .mini.bonus{flex:1 1 100%;letter-spacing:.08em;white-space:normal}
