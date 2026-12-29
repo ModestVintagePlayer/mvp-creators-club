@@ -1,9 +1,10 @@
-import { currentCreator } from "@/lib/auth";
-import { agreementHtml } from "@/lib/agreements";
+import { currentAdmin, currentCreator } from "@/lib/auth";
+import { agreementConsent, agreementTitle } from "@/lib/agreement-consent";
+import { TEST_CREATOR_EMAIL, agreementHtml } from "@/lib/agreements";
 import { sportLabelList } from "@/lib/catalog";
-import { giftLabel } from "@/lib/variants";
 import { sql, sqlOne } from "@/lib/db";
-import { assertSameOrigin, bad, cleanText, clientIp, json } from "@/lib/http";
+import { assertSameOrigin, bad, cleanText, clientIp, json, publicOrigin } from "@/lib/http";
+import { sendSignedAgreementEmail } from "@/lib/program";
 
 export const dynamic = "force-dynamic";
 
@@ -13,10 +14,20 @@ export async function POST(request: Request) {
   const creator = await currentCreator();
   if (!creator) return bad("Please sign in to the Creator Hub.", 401);
 
-  const body = (await request.json().catch(() => null)) as { contractId?: string; signedName?: string } | null;
+  const preview = (await currentAdmin()) || request.headers.get("cookie")?.includes("mvp_hub_preview=");
+  if (preview && creator.email.trim().toLowerCase() !== TEST_CREATOR_EMAIL) {
+    return bad("Admin preview cannot sign an agreement for a creator.", 403);
+  }
+
+  const body = (await request.json().catch(() => null)) as {
+    contractId?: string;
+    signedName?: string;
+    accepted?: boolean;
+  } | null;
   const contractId = cleanText(body?.contractId, 80);
   const signedName = cleanText(body?.signedName, 120);
-  if (!contractId || signedName.length < 2) return bad("Please type your full name to sign.");
+  if (body?.accepted !== true) return bad("Please confirm that you have read and agree to the agreement.");
+  if (!contractId || signedName.length < 2) return bad("Please type your full legal name to sign.");
 
   const contract = await sqlOne<{
     id: string;
@@ -40,18 +51,23 @@ export async function POST(request: Request) {
     creatorName: creator.full_name,
     email: creator.email,
     sports: sportLabelList(creator.sports || []),
-    productTitle: contract.kind === "stage2" ? creator.stage2_product_title : giftLabel(creator.stage1_product_title, creator.stage1_variant_title),
+    productTitle: contract.kind === "stage2" ? creator.stage2_product_title : "Chosen in the Creator Hub after signing",
     durationMonths: contract.duration_months,
     retainerTerms: contract.retainer_terms,
     signedName,
     signedAt,
     signedIp: ip,
+    consentText: agreementConsent(contract.kind),
   });
 
-  await sql(
+  const updated = await sqlOne<{ id: string }>(
     `update contracts set status = 'signed', signed_name = $2, signed_at = $3, signed_ip = $4, signed_user_agent = $5, body_html = $6
-     where id = $1`,
+     where id = $1 and status <> 'signed'
+     returning id`,
     [contract.id, signedName, signedAt, ip, ua, html],
   );
+  if (!updated) return bad("This agreement is already signed.");
+
+  await sendSignedAgreementEmail(creator, publicOrigin(request), html, agreementTitle(contract.kind), contract.kind).catch(() => undefined);
   return json({ ok: true });
 }

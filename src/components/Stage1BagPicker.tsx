@@ -24,6 +24,20 @@ import {
 import { giftLabel, matchVariant, needsVariantChoice } from "@/lib/variants";
 import { VariantFields } from "./VariantFields";
 
+export function KitAllowance({ total }: { total: number }) {
+  const used = Math.min(100, Math.round((total / STAGE1_BAG_LIMIT_USD) * 100));
+  const near = total >= STAGE1_BAG_LIMIT_USD * 0.8;
+  const reached = total >= STAGE1_BAG_LIMIT_USD;
+  return (
+    <div className={`kit-allowance${near ? " is-near" : ""}${reached ? " is-full" : ""}`}>
+      <p>Kit allowance up to US$250</p>
+      <div className="kit-allowance-track" aria-hidden="true"><span style={{ width: `${used}%` }} /></div>
+      {near && !reached ? <p className="kit-allowance-limit">US${formatUsd(Math.max(0, STAGE1_BAG_LIMIT_USD - total))} remaining</p> : null}
+      {reached ? <p className="kit-allowance-limit">Kit allowance reached</p> : null}
+    </div>
+  );
+}
+
 export function Stage1BagSummary({
   items,
   onRemove,
@@ -35,7 +49,7 @@ export function Stage1BagSummary({
     <div className="bag-summary" role="status">
       <div className="bag-summary-top">
         <div>
-          <p className="bag-summary-k">Stage 1 Creator Pack</p>
+          <p className="bag-summary-k">Stage 1 Creator Kit</p>
           <p className="bag-summary-v">{bagSummary(items)}</p>
         </div>
       </div>
@@ -51,7 +65,7 @@ export function Stage1BagSummary({
                   {giftLabel(item.productTitle, item.variantTitle)}
                   {bagItemQuantity(item) > 1 ? ` × ${bagItemQuantity(item)}` : ""}
                 </span>
-                <span className="bag-chip-price">${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP</span>
+                <span className="bag-chip-price">US${formatUsd(item.rrpUsd * bagItemQuantity(item))}</span>
               </span>
               {onRemove ? (
                 <button type="button" className="bag-chip-remove" aria-label={`Remove ${item.productTitle}`} onClick={() => onRemove(bagItemKey(item))}>
@@ -62,7 +76,7 @@ export function Stage1BagSummary({
           ))}
         </ul>
       ) : (
-        <p className="bag-summary-empty">Add any mix of eligible Stage 1 items totalling US$250 RRP or under.</p>
+        <p className="bag-summary-empty">Add any mix of eligible Stage 1 items. Kit allowance up to US$250.</p>
       )}
     </div>
   );
@@ -78,9 +92,10 @@ export function Stage1OrderSummary({
   const total = bagTotalUsd(items);
   const remaining = Math.max(0, STAGE1_BAG_LIMIT_USD - total);
   const count = bagItemCount(items);
+  const nearLimit = total >= STAGE1_BAG_LIMIT_USD * 0.8;
   return (
     <aside className="order-summary">
-      <p className="bag-summary-k">Creator Pack Summary</p>
+      <p className="bag-summary-k">Creator Kit Summary</p>
       {items.length > 0 ? (
         <ul className="order-lines">
           {items.map((item) => (
@@ -92,7 +107,7 @@ export function Stage1OrderSummary({
                 <span className="bag-chip-title">{giftLabel(item.productTitle, item.variantTitle)}</span>
                 <span className="bag-chip-price">
                   {bagItemQuantity(item) > 1 ? `Qty ${bagItemQuantity(item)} · ` : ""}
-                  ${formatUsd(item.rrpUsd * bagItemQuantity(item))} USD RRP
+                  US${formatUsd(item.rrpUsd * bagItemQuantity(item))}
                 </span>
               </span>
               {onRemove ? (
@@ -104,10 +119,11 @@ export function Stage1OrderSummary({
           ))}
         </ul>
       ) : (
-        <p className="bag-summary-empty">Your Creator Pack is empty.</p>
+        <p className="bag-summary-empty">Your Creator Kit is empty.</p>
       )}
-      <p className="order-meter">{count} {count === 1 ? "item" : "items"} · ${formatUsd(total)} / $250 USD RRP</p>
-      {remaining === 0 ? <p className="order-remain">US$250 RRP limit reached</p> : <p className="order-remain">${formatUsd(remaining)} remaining of the US$250 RRP allowance</p>}
+      <p className="order-meter">{count} {count === 1 ? "item" : "items"}</p>
+      <KitAllowance total={total} />
+      {nearLimit && remaining > 0 ? <p className="order-remain">Kit allowance is nearly used.</p> : null}
       <div className="order-total">
         <span>Order Total</span>
         <strong>$0.00</strong>
@@ -258,7 +274,7 @@ export function Stage1BagPicker({
                   {product.image ? <img src={product.image} alt={product.title} /> : null}
                 </div>
                 <p className="bag-card-title">{product.title}</p>
-                <p className="bag-card-price">{rrp !== null ? `$${formatUsd(rrp)} USD RRP` : "USD RRP unavailable"}</p>
+                <p className="bag-card-price">{rrp !== null ? `US$${formatUsd(rrp)}` : "Price unavailable"}</p>
                 <div className="bag-card-variant">
                   {needsChoice ? (
                     <VariantFields

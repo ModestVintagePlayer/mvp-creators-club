@@ -13,9 +13,11 @@ const SERIF = "'Cormorant Garamond',Georgia,'Times New Roman',serif";
 const SANS = "Jost,'Helvetica Neue',Arial,sans-serif";
 
 const STAGE1_TERMS =
-  "Stage 1: the Creator Pack may include any mix of eligible items totalling US$250 RRP or under. Within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
+  "Stage 1: the Creator Kit may include any mix of eligible items totalling US$250 RRP or under. Within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
 const STAGE2_TERMS =
-  "Stage 2 Larger-Value Gift Unlock: Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags & Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program. Within 45 days of delivery, upload 5 unique images, publish 1 tagged social post, and upload 1 clean video of at least 30 seconds.";
+  "Stage 2: Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items, including Golf Bags and Punching Bags. Within 45 days of delivery, upload 5 unique images, publish 1 tagged social post, and upload 1 clean video of at least 30 seconds.";
+const PAID_PARTNERSHIP_LINE =
+  "Our top creators may be invited into a paid partnership with MVP through the Paid Ambassador Program, with 3–6 month paid contracts for content creation.";
 const FILE_TERMS = "Files must be clean, with no baked-in text or copyrighted music overlays.";
 const COMMERCIAL_TERMS =
   "Followers receive 10% off with your personal code. You earn 15% commission on every qualifying order placed with that code. Commissions are held for 30 days, then paid monthly from your Creator Hub.";
@@ -52,7 +54,7 @@ function wordmark(origin?: string | null): string {
 }
 
 function cta(href: string, label: string): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 8px;">
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 28px;">
     <tr>
       <td style="background:${GREEN};">
         <a href="${escapeHtml(href)}" style="display:inline-block;padding:14px 22px;font-family:${SANS};font-size:12px;letter-spacing:.16em;text-transform:uppercase;text-decoration:none;color:${CREAM};">${escapeHtml(label)}</a>
@@ -164,50 +166,117 @@ export function applicationReceivedEmail(
       `<p style="margin:0 0 14px;">Dear ${safe},</p>
        <p style="margin:0 0 14px;">Thank you for applying to the MVP Creators Club. We read every application ourselves and will reply by email.</p>
        ${pieceHtml}
-       <p style="margin:0 0 14px;">Nothing ships until your place is confirmed and your Stage 1 agreement is signed. Elevate your game with us when the time is right.</p>
+       <p style="margin:0 0 14px;">Nothing ships until your place is confirmed and your Partnership Agreement is signed.</p>
        ${cta(HALL_OF_FAME_URL, "Visit the MVP Hall of Fame")}
        ${termsBlock("club")}`,
       origin,
     ),
-    text: `Dear ${name},\n\nThank you for applying to the MVP Creators Club. We read every application ourselves and will reply by email.${pieceText}\n\nNothing ships until your place is confirmed and your Stage 1 agreement is signed.\n\n${termsText("club")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Dear ${name},\n\nThank you for applying to the MVP Creators Club. We read every application ourselves and will reply by email.${pieceText}\n\nNothing ships until your place is confirmed and your Partnership Agreement is signed.\n\n${termsText("club")}\n\n${HALL_OF_FAME_URL}`,
   };
+}
+
+function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] || name.trim() || "there";
+}
+
+function sportPhrase(sports?: string | null): string {
+  const raw = (sports || "")
+    .split(/\s*(?:·|,|\/)\s*/)
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  const phrases = raw.flatMap((part) => {
+    if (part === "golf") return ["golf"];
+    if (part === "boxing" || part === "boxing & mma" || part === "boxing and mma") return ["boxing and MMA"];
+    if (part === "racquet" || part === "racquet sports") return ["racquet sports"];
+    return [];
+  });
+  if (phrases.length === 0) return "";
+  if (phrases.length === 1) return phrases[0];
+  if (phrases.length === 2) return `${phrases[0]} and ${phrases[1]}`;
+  return `${phrases.slice(0, -1).join(", ")}, and ${phrases[phrases.length - 1]}`;
 }
 
 export function applicationApprovedEmail(
   name: string,
   hubUrl: string,
   sports?: string | null,
-  product?: string | null,
-  discountCode?: string | null,
-  referralUrl?: string | null,
+  _product?: string | null,
+  _discountCode?: string | null,
+  _referralUrl?: string | null,
 ) {
-  const safe = escapeHtml(name);
-  const piece = pieceSentence(product, sports);
-  const pieceHtml = piece
-    ? `<p style="margin:0 0 14px;">Your place in the MVP Creators Club is confirmed. Your Stage 1 piece is ${escapeHtml(piece)}. Open your Creator Hub to e-sign the Stage 1 agreement, confirm shipping, and follow the gift.</p>`
-    : `<p style="margin:0 0 14px;">Your application to the MVP Creators Club has been approved. Choose your Creator Pack in the Creator Hub, then e-sign the Stage 1 agreement, confirm shipping, and follow your gifted piece.</p>`;
-  const pieceText = piece
-    ? `Your place in the MVP Creators Club is confirmed. Your Stage 1 piece is ${piece}. Open your Creator Hub to e-sign the Stage 1 agreement, confirm shipping, and follow the gift.`
-    : "Your application to the MVP Creators Club has been approved. Choose your Creator Pack in the Creator Hub, then e-sign the Stage 1 agreement, confirm shipping, and follow your gifted piece.";
-  const codeHtml = discountCode
-    ? `<p style="margin:0 0 14px;">Your follower code is <strong>${escapeHtml(discountCode)}</strong> for 10% off. Share your branded link: <a href="${escapeHtml(referralUrl || "")}" style="color:${GREEN};">${escapeHtml(referralUrl || "")}</a>. You earn 15% commission on qualifying orders, held for 30 days, then paid monthly from your Creator Hub.</p>`
-    : "";
-  const codeText = discountCode
-    ? `Your follower code is ${discountCode} for 10% off. Share your branded link: ${referralUrl || ""}. You earn 15% commission on qualifying orders, held for 30 days, then paid monthly from your Creator Hub.\n\n`
-    : "";
+  const given = firstName(name);
+  const sport = sportPhrase(sports);
+  const chosen = sport
+    ? `We chose you for your content and the way you represent ${sport}.`
+    : "We chose you for your content and the way you create.";
+  const hubLink = `${hubOrigin(hubUrl)}/hub`;
   return {
-    subject: "You made the team · MVP Creators Club",
+    subject: `Welcome to the team, ${given} · MVP Creator Partner`,
     html: wrap(
-      "You made the team.",
-      `<p style="margin:0 0 14px;">Dear ${safe},</p>
-       ${pieceHtml}
-       ${codeHtml}
-       <p style="margin:0 0 14px;">This sign-in link is private to you.</p>
-       ${cta(hubUrl, "Open your Creator Hub")}
-       ${termsBlock("stage1")}`,
+      `Welcome to the team, ${escapeHtml(given)}.`,
+      `<p style="margin:0 0 14px;">We're pleased to accept you as an MVP Creator Partner. ${escapeHtml(chosen)}</p>
+       <p style="margin:0 0 8px;">1. Review and sign your Partnership Agreement.</p>
+       <p style="margin:0 0 8px;">2. Choose your Creator Kit.</p>
+       ${cta(hubUrl, "Review your agreement")}
+       <p style="margin:0 0 14px;">${escapeHtml(PAID_PARTNERSHIP_LINE)}</p>
+       <p style="margin:18px 0 0;font-size:13px;line-height:1.5;color:${MUTED};">This private link works for 2 days. After that, you can request a new one from the <a href="${escapeHtml(hubLink)}" style="color:${GREEN};">Creator Hub</a>.</p>`,
       hubUrl,
     ),
-    text: `You made the team.\n\nDear ${name},\n\n${pieceText}\n${codeText}${hubUrl}\n\nThis sign-in link is private to you.\n\n${termsText("stage1")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Welcome to the team, ${given}.\n\nWe're pleased to accept you as an MVP Creator Partner. ${chosen}\n\n1. Review and sign your Partnership Agreement.\n2. Choose your Creator Kit.\n\n${hubUrl}\n\n${PAID_PARTNERSHIP_LINE}\n\nThis private link works for 2 days. After that, you can request a new one from the Creator Hub.`,
+  };
+}
+
+function hubOrigin(hubUrl: string): string {
+  try {
+    return new URL(hubUrl).origin;
+  } catch {
+    return "https://creators.modestvintageplayer.com";
+  }
+}
+
+function agreementEmailInner(html: string): string {
+  const main = html.match(/<main[^>]*>([\s\S]*)<\/main>/i)?.[1] || html;
+  return main
+    .replace(/<p class="eyebrow">[\s\S]*?<\/p>/i, "")
+    .replace(/<!DOCTYPE[\s\S]*?<body[^>]*>/i, "")
+    .replace(/<\/body>[\s\S]*$/i, "")
+    .trim();
+}
+
+function agreementEmailText(html: string): string {
+  return agreementEmailInner(html)
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<\/(p|h1|h2|li)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function agreementSignedEmail(
+  name: string,
+  hubUrl: string,
+  agreementHtml: string,
+  title: string,
+  kind: "stage1" | "stage2" | "paid" = "stage1",
+) {
+  const safe = escapeHtml(name);
+  const inner = agreementEmailInner(agreementHtml);
+  const next = kind === "stage1" ? " Open your Creator Hub to choose your Creator Kit." : " Open your Creator Hub to continue.";
+  return {
+    subject: `${title} signed · MVP Creators Club`,
+    html: wrap(
+      `${escapeHtml(title)} signed`,
+      `<p style="margin:0 0 14px;">Dear ${safe},</p>
+       <p style="margin:0 0 14px;">Your ${escapeHtml(title)} is signed.${next}</p>
+       ${cta(hubUrl, "Open your Creator Hub")}
+       <div style="margin-top:24px;padding-top:16px;border-top:1px solid ${LINE};">
+         <style>h1,h2{font-family:${SERIF};font-weight:500;color:${GREEN};font-size:20px;line-height:1.25;margin:18px 0 8px}p{font-size:15px;line-height:1.55;margin:0 0 10px}</style>
+         ${inner}
+       </div>`,
+      hubUrl,
+    ),
+    text: `Dear ${name},\n\nYour ${title} is signed.${next}\n${hubUrl}\n\n${agreementEmailText(agreementHtml)}`,
   };
 }
 
@@ -244,33 +313,34 @@ export function kitDispatchedEmail(
     html: wrap(
       "Your Stage 1 kit is on its way",
       `<p style="margin:0 0 14px;">Dear ${escapeHtml(name)},</p>
-       <p style="margin:0 0 14px;">Your Stage 1 gift${escapeHtml(sportBit)}, ${escapeHtml(piece)}, has been dispatched.</p>
+       <p style="margin:0 0 14px;">Your Stage 1 Creator Kit${escapeHtml(sportBit)}, ${escapeHtml(piece)}, has been dispatched.</p>
        <p style="margin:0 0 14px;">${escapeHtml(tracking)}</p>
-       <p style="margin:0 0 14px;">The 45-day content window begins when the gear is delivered. Upload clean files from your Creator Hub, with no baked-in text or copyrighted music overlays.</p>
+       <p style="margin:0 0 14px;">The 45-day content window begins when the kit is delivered. Upload clean files from your Creator Hub, with no baked-in text or copyrighted music overlays.</p>
        ${cta(hub, ctaLabel)}
        ${termsBlock("stage1")}`,
       origin,
     ),
-    text: `Dear ${name},\n\nYour Stage 1 gift${sportBit}, ${piece}, has been dispatched.\n${tracking}\n\nThe 45-day content window begins when the gear is delivered. Upload clean files from your Creator Hub.\n${hub}\n\n${termsText("stage1")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Dear ${name},\n\nYour Stage 1 Creator Kit${sportBit}, ${piece}, has been dispatched.\n${tracking}\n\nThe 45-day content window begins when the kit is delivered. Upload clean files from your Creator Hub.\n${hub}\n\n${termsText("stage1")}\n\n${HALL_OF_FAME_URL}`,
   };
 }
 
 export function stage2InviteEmail(name: string, hubUrl: string, sports?: string | null) {
   const unlockCopy =
-    "Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags & Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program.";
+    "Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items, including Golf Bags and Punching Bags.";
   const sportLine = sports?.trim() ? ` Chosen for your work in ${sports.trim()}.` : "";
   return {
     subject: "Stage 2 unlock · MVP Creators Club",
     html: wrap(
-      "Your Stage 2 gift is ready",
+      "Your Stage 2 Creator Kit is ready",
       `<p style="margin:0 0 14px;">Dear ${escapeHtml(name)},</p>
-       <p style="margin:0 0 14px;">You are invited to Stage 2, the Larger-Value Gift Unlock. ${escapeHtml(unlockCopy)}${escapeHtml(sportLine)}</p>
-       <p style="margin:0 0 14px;">Sign the Stage 2 addendum and choose your gift in the Creator Hub.</p>
+       <p style="margin:0 0 14px;">You are invited to Stage 2. ${escapeHtml(unlockCopy)}${escapeHtml(sportLine)}</p>
+       <p style="margin:0 0 14px;">${escapeHtml(PAID_PARTNERSHIP_LINE)} Any invitation is at MVP's discretion.</p>
+       <p style="margin:0 0 14px;">Sign the Stage 2 addendum and choose your Stage 2 pieces in the Creator Hub.</p>
        ${cta(hubUrl, "Open your Creator Hub")}
        ${termsBlock("stage2")}`,
       hubUrl,
     ),
-    text: `Dear ${name},\n\nYou are invited to Stage 2, the Larger-Value Gift Unlock. ${unlockCopy}${sportLine}\nSign the Stage 2 addendum and choose your gift in the Creator Hub.\n${hubUrl}\n\n${termsText("stage2")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Dear ${name},\n\nYou are invited to Stage 2. ${unlockCopy}${sportLine}\n${PAID_PARTNERSHIP_LINE} Any invitation is at MVP's discretion.\nSign the Stage 2 addendum and choose your Stage 2 pieces in the Creator Hub.\n${hubUrl}\n\n${termsText("stage2")}\n\n${HALL_OF_FAME_URL}`,
   };
 }
 

@@ -38,7 +38,7 @@ type Creator = {
 };
 type Order = { id: string; creator_id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; created_at: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null };
 type Upload = { id: string; creator_id: string; kind: string; title: string; mime_type: string; status: string; created_at: string; scaled_paid_ad?: boolean; bonus_earned_at?: string | null };
-type Contract = { id: string; creator_id: string; title: string; reference: string; status: string; signed_at: string | null; created_at: string };
+type Contract = { id: string; creator_id: string; kind: string; title: string; reference: string; status: string; signed_at: string | null; created_at: string };
 type Email = { id: string; template: string; recipient: string; subject: string; status: string; provider: string; created_at: string; body_html: string };
 type PayoutRow = { creatorId: string; name: string; email: string; discountCode: string | null; payoutMethod: string | null; payoutEmail: string | null; pendingCents: number; approvedCents: number; paidCents: number };
 
@@ -128,6 +128,7 @@ export function AdminApp() {
   const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [payAmount, setPayAmount] = useState<Record<string, string>>({});
   const [payNote, setPayNote] = useState<Record<string, string>>({});
+  const [approvingId, setApprovingId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importDraft, setImportDraft] = useState({
     name: "",
@@ -232,7 +233,7 @@ export function AdminApp() {
       body: JSON.stringify({ action, id, ...extra }),
     });
     const data = await response.json();
-    setToast(response.ok ? (action === "approve" ? "Approved. Next steps are ready." : action === "sync_orders" ? "Shopify orders synced." : action === "mark_paid" ? "Payout marked paid." : "Saved.") : data.error || "Action failed.");
+    setToast(response.ok ? (data.message || (action === "approve" ? "Accepted." : action === "sync_orders" ? "Shopify orders synced." : action === "mark_paid" ? "Payout marked paid." : "Saved.")) : data.error || "Action failed.");
     if (response.ok && action === "approve") {
       setFollowUpId(id);
       setSelected(id);
@@ -251,6 +252,22 @@ export function AdminApp() {
   const pendingApplications = creators.filter((c) => c.stage === "pending");
   const pendingGifts = orders.filter((o) => giftAwaitingAdmin(o.status));
   const pendingCount = pendingApplications.length + pendingGifts.length;
+  function onboardingStatus(creator: Creator): string {
+    if (creator.stage === "pending" || creator.stage === "declined") return "";
+    const signed = contracts.some((contract) => contract.creator_id === creator.id && contract.kind === "stage1" && contract.status === "signed");
+    if (!signed) return "Awaiting agreement";
+    const ordered = orders.some((order) => order.creator_id === creator.id && order.stage === "s1" && order.status !== "declined" && order.status !== "cancelled");
+    return ordered ? "Kit ordered" : "Agreement signed, choosing kit";
+  }
+
+  async function acceptCreator(creator: Creator) {
+    if (approvingId) return;
+    if (!window.confirm(`Accept ${creator.full_name}? This sends their acceptance email.`)) return;
+    setApprovingId(creator.id);
+    await act("approve", creator.id);
+    setApprovingId(null);
+  }
+
   const nextStepCreators = creators.filter((c) => {
     if (c.stage === "pending" || c.stage === "declined") return false;
     return c.id === followUpId || Boolean(c.next_steps_open);
@@ -410,7 +427,7 @@ export function AdminApp() {
                 <SocialLinks creator={c} />
               </div>
               <div className="pending-acts">
-                <button type="button" className="mini solid" onClick={() => act("approve", c.id)}>Approve</button>
+                <button type="button" className="mini solid" disabled={approvingId === c.id} onClick={() => acceptCreator(c)}>Approve</button>
                 <button type="button" className="mini" onClick={() => act("decline", c.id)}>Decline</button>
               </div>
             </article>
@@ -530,14 +547,14 @@ export function AdminApp() {
                       <tr key={c.id} className={selected === c.id ? "sel" : ""} onClick={() => setSelected(c.id)}>
                         <td className="who"><span className="nm">{c.full_name}</span><span className="hd">{c.email}</span><SocialLinks creator={c} /></td>
                         <td className="sp">{sportLabelList(c.sports || [])}</td>
-                        <td><span className={`badge ${c.stage === "pending" ? "pending" : c.stage === "s2" ? "s2" : c.stage === "paid" ? "paid" : ""}`}>{STAGE_LABEL[c.stage] || c.stage}</span></td>
+                        <td><span className={`badge ${c.stage === "pending" ? "pending" : c.stage === "s2" ? "s2" : c.stage === "paid" ? "paid" : ""}`}>{STAGE_LABEL[c.stage] || c.stage}</span>{onboardingStatus(c) ? <span className="hd">{onboardingStatus(c)}</span> : null}</td>
                         <td>{orders.filter((o) => o.creator_id === c.id).length}</td>
                         <td>{uploads.filter((u) => u.creator_id === c.id && u.scaled_paid_ad).length ? `${uploads.filter((u) => u.creator_id === c.id && u.scaled_paid_ad).length} bonus earned` : uploads.filter((u) => u.creator_id === c.id && u.status !== "approved").length ? `${uploads.filter((u) => u.creator_id === c.id && u.status !== "approved").length} to review` : uploads.filter((u) => u.creator_id === c.id).length ? "Approved" : "—"}</td>
                         <td>{contracts.filter((k) => k.creator_id === c.id).slice(-1)[0]?.status || "Not issued"}</td>
                         <td className="r">
                           {c.stage === "pending" ? (
                             <div className="acts">
-                              <button type="button" className="mini solid" onClick={(e) => { e.stopPropagation(); act("approve", c.id); }}>Approve</button>
+                              <button type="button" className="mini solid" disabled={approvingId === c.id} onClick={(e) => { e.stopPropagation(); acceptCreator(c); }}>Approve</button>
                               <button type="button" className="mini" onClick={(e) => { e.stopPropagation(); act("decline", c.id); }}>Decline</button>
                             </div>
                           ) : (
@@ -564,7 +581,7 @@ export function AdminApp() {
                       <div className="acts">
                         {c.stage === "pending" ? (
                           <>
-                            <button type="button" className="mini solid" onClick={(e) => { e.stopPropagation(); act("approve", c.id); }}>Approve</button>
+                            <button type="button" className="mini solid" disabled={approvingId === c.id} onClick={(e) => { e.stopPropagation(); acceptCreator(c); }}>Approve</button>
                             <button type="button" className="mini" onClick={(e) => { e.stopPropagation(); act("decline", c.id); }}>Decline</button>
                           </>
                         ) : (
@@ -588,8 +605,12 @@ export function AdminApp() {
                     <p className="hd">Stage 1 Creator Pack: {current.stage1_product_title || "Choose your Creator Pack in the Creator Hub"}{current.stage1_variant_title && current.stage1_product_title && !current.stage1_product_title.includes(" + ") ? ` · ${current.stage1_variant_title}` : ""}</p>
                     {current.content_links ? <p className="hd">{current.content_links}</p> : null}
                     {current.terms_accepted_at ? <p className="hd">Terms accepted: {new Date(current.terms_accepted_at).toLocaleString()}</p> : null}
+                    {onboardingStatus(current) ? <p className="hd">{onboardingStatus(current)}</p> : null}
                     {current.stage !== "pending" && current.stage !== "declined" ? (
                       <button type="button" className="mini" onClick={() => previewCreator(current.id)}>Preview as Creator</button>
+                    ) : null}
+                    {onboardingStatus(current) === "Awaiting agreement" ? (
+                      <button type="button" className="mini" onClick={() => act("resend_acceptance", current.id)}>Resend acceptance email</button>
                     ) : null}
                     {current.notes ? <p className="hd">{current.notes}</p> : null}
                     {current.stage !== "pending" && current.stage !== "declined" ? (
@@ -637,7 +658,7 @@ export function AdminApp() {
                     <h3>Progression</h3>
                     {current.stage === "pending" ? (
                       <div className="approve-row">
-                        <button type="button" className="prog-btn" onClick={() => act("approve", current.id)}><b>Approve Application</b><small>Moves to Stage 1 and issues the Stage 1 agreement.</small></button>
+                        <button type="button" className="prog-btn" disabled={approvingId === current.id} onClick={() => acceptCreator(current)}><b>Accept creator</b><small>Sends their acceptance email. They sign the agreement before choosing a Creator Pack.</small></button>
                         <button type="button" className="prog-btn alt" onClick={() => act("decline", current.id)}><b>Decline</b><small>Politely declines this application.</small></button>
                       </div>
                     ) : current.stage === "declined" ? <p className="prog-note">This application was declined.</p> : (

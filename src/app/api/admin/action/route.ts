@@ -3,7 +3,7 @@ import { parseApplicationBody, saveApplication } from "@/lib/applications";
 import { sql } from "@/lib/db";
 import { assertSameOrigin, bad, cleanText, json, publicOrigin } from "@/lib/http";
 import { saveInstagramEmbedUrl } from "@/lib/instagram-embed";
-import { approveCreator, approveGiftOrder, declineCreator, declineGiftOrder, holdGiftOrder, invitePaid, inviteStage2, markCollabsInvited, markDispatched, markGiftDelivered } from "@/lib/program";
+import { approveCreator, approveGiftOrder, declineCreator, declineGiftOrder, holdGiftOrder, invitePaid, inviteStage2, markCollabsInvited, markDispatched, markGiftDelivered, resendAcceptanceEmail } from "@/lib/program";
 import { ensureCreatorDiscount } from "@/lib/discounts";
 import { markCreatorPaid } from "@/lib/payouts";
 import { syncShopifyOrders } from "@/lib/affiliate";
@@ -23,7 +23,28 @@ export async function POST(request: Request) {
   const origin = publicOrigin(request);
 
   try {
-    if (action === "approve") await approveCreator(id, origin);
+    if (action === "approve") {
+      const result = await approveCreator(id, origin);
+      return json({
+        ok: true,
+        email: result.email,
+        emailSent: result.emailSent,
+        message: result.emailSent
+          ? `Accepted. Acceptance email sent to ${result.email}.`
+          : `Accepted, but the acceptance email to ${result.email} could not be sent.`,
+      });
+    }
+    else if (action === "resend_acceptance") {
+      const result = await resendAcceptanceEmail(id, origin);
+      return json({
+        ok: true,
+        email: result.email,
+        emailSent: result.emailSent,
+        message: result.emailSent
+          ? `Acceptance email sent to ${result.email}.`
+          : `The acceptance email to ${result.email} could not be sent.`,
+      });
+    }
     else if (action === "decline") await declineCreator(id, origin);
     else if (action === "stage2") await inviteStage2(id, origin);
     else if (action === "paid") {

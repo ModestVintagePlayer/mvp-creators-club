@@ -6,6 +6,7 @@ import { newId } from "./ids";
 export type EmailTemplate =
   | "application_received"
   | "application_approved"
+  | "agreement_signed"
   | "application_declined"
   | "kit_dispatched"
   | "stage2_invite"

@@ -6,6 +6,7 @@ import { sendAndLog } from "./email";
 import { GIFT_APPROVING, GIFT_DECLINED, GIFT_HELD, GIFT_PENDING, GIFT_PLACED, giftCanFulfil } from "./gifts";
 import { newId } from "./ids";
 import {
+  agreementSignedEmail,
   applicationApprovedEmail,
   applicationDeclinedEmail,
   kitDispatchedEmail,
@@ -44,7 +45,7 @@ export async function createContract(creator: CreatorRow, kind: AgreementKind, e
       extra?.productTitle ??
       (kind === "stage2"
         ? creator.stage2_product_title
-        : giftLabel(creator.stage1_product_title || "Choose your Creator Pack in the Creator Hub", creator.stage1_variant_title)),
+        : "Chosen in the Creator Hub after signing"),
     durationMonths: extra?.months,
     retainerTerms: extra?.terms,
   });
@@ -56,25 +57,101 @@ export async function createContract(creator: CreatorRow, kind: AgreementKind, e
   return id;
 }
 
-export async function approveCreator(creatorId: string, origin: string): Promise<CreatorRow> {
+export async function ensureStage1Contract(creator: CreatorRow): Promise<void> {
+  const existing = await sqlOne<{ id: string; status: string }>(
+    "select id, status from contracts where creator_id = $1 and kind = 'stage1' order by created_at desc",
+    [creator.id],
+  );
+  if (existing?.status === "signed") return;
+  if (existing) {
+    await refreshUnsignedContract(existing.id, creator, "stage1");
+    return;
+  }
+  if (creator.stage === "pending" || creator.stage === "declined") return;
+  await createContract(creator, "stage1");
+}
+
+async function refreshUnsignedContract(contractId: string, creator: CreatorRow, kind: AgreementKind): Promise<void> {
+  const contract = await sqlOne<{ reference: string; status: string; duration_months: number | null; retainer_terms: string | null }>(
+    "select reference, status, duration_months, retainer_terms from contracts where id = $1",
+    [contractId],
+  );
+  if (!contract || contract.status === "signed") return;
+  const html = agreementHtml({
+    kind,
+    reference: contract.reference,
+    creatorName: creator.full_name,
+    email: creator.email,
+    sports: sportLabelList(creator.sports || []),
+    productTitle: kind === "stage2" ? creator.stage2_product_title : "Chosen in the Creator Hub after signing",
+    durationMonths: contract.duration_months,
+    retainerTerms: contract.retainer_terms,
+  });
+  await sql("update contracts set title = $2, body_html = $3 where id = $1 and status <> 'signed'", [
+    contractId,
+    agreementTitle(kind),
+    html,
+  ]);
+}
+
+export async function sendAcceptanceEmail(creator: CreatorRow, origin: string): Promise<{ status: string }> {
+  const token = await issueMagicLink(creator.id);
+  const hubUrl = `${origin}/hub/enter?token=${encodeURIComponent(token)}`;
+  const mail = applicationApprovedEmail(creator.full_name, hubUrl, (creator.sports || []).join(" · "));
+  return sendAndLog({ template: "application_approved", to: creator.email, creatorId: creator.id, ...mail });
+}
+
+export async function approveCreator(creatorId: string, origin: string): Promise<{ creator: CreatorRow; emailSent: boolean; email: string }> {
   const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
   if (!creator) throw new Error("Application not found");
   if (creator.stage !== "pending") throw new Error("Only pending applications can be approved");
-  await sql("update creators set stage = 's1', approved_at = now(), next_steps_open = true, updated_at = now() where id = $1", [creatorId]);
-  const withCode = await ensureCreatorDiscount(creatorId);
-  await createContract(withCode, "stage1");
-  const token = await issueMagicLink(withCode.id);
-  const hubUrl = `${origin}/hub/enter?token=${encodeURIComponent(token)}`;
-  const mail = applicationApprovedEmail(
-    withCode.full_name,
-    hubUrl,
-    sportLabelList(withCode.sports || []),
-    withCode.stage1_product_title ? giftLabel(withCode.stage1_product_title, withCode.stage1_variant_title) : null,
-    withCode.discount_code,
-    withCode.discount_code ? referralLink(withCode.discount_code) : null,
+
+  const claimed = await sqlOne<{ id: string }>(
+    "update creators set stage = 's1', approved_at = now(), next_steps_open = true, updated_at = now() where id = $1 and stage = 'pending' returning id",
+    [creatorId],
   );
-  await sendAndLog({ template: "application_approved", to: withCode.email, creatorId: withCode.id, ...mail });
-  return withCode;
+  if (!claimed) throw new Error("This application has already been accepted.");
+
+  try {
+    const withCode = await ensureCreatorDiscount(creatorId);
+    await createContract(withCode, "stage1");
+    const sent = await sendAcceptanceEmail(withCode, origin);
+    return { creator: withCode, emailSent: sent.status === "sent" || sent.status === "logged", email: withCode.email };
+  } catch (error) {
+    const contract = await sqlOne<{ id: string }>("select id from contracts where creator_id = $1 and kind = 'stage1'", [creatorId]);
+    if (!contract) {
+      await sql(
+        "update creators set stage = 'pending', approved_at = null, next_steps_open = false, updated_at = now() where id = $1 and stage = 's1'",
+        [creatorId],
+      );
+    }
+    throw error;
+  }
+}
+
+export async function resendAcceptanceEmail(creatorId: string, origin: string): Promise<{ emailSent: boolean; email: string }> {
+  const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [creatorId]);
+  if (!creator) throw new Error("Creator not found");
+  if (creator.stage === "pending" || creator.stage === "declined") throw new Error("Only accepted creators can receive an acceptance email.");
+  const signed = await sqlOne<{ id: string }>(
+    "select id from contracts where creator_id = $1 and kind = 'stage1' and status = 'signed'",
+    [creatorId],
+  );
+  if (signed) throw new Error("This creator has already signed the agreement.");
+  await ensureStage1Contract(creator);
+  const sent = await sendAcceptanceEmail(creator, origin);
+  return { emailSent: sent.status === "sent" || sent.status === "logged", email: creator.email };
+}
+
+export async function sendSignedAgreementEmail(
+  creator: CreatorRow,
+  origin: string,
+  html: string,
+  title: string,
+  kind: "stage1" | "stage2" | "paid",
+): Promise<void> {
+  const mail = agreementSignedEmail(creator.full_name, `${origin}/hub`, html, title, kind);
+  await sendAndLog({ template: "agreement_signed", to: creator.email, creatorId: creator.id, ...mail });
 }
 
 export async function markCollabsInvited(creatorId: string, invited: boolean, code: string): Promise<void> {

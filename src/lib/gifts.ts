@@ -28,10 +28,10 @@ export function giftCanFulfil(status: string): boolean {
 }
 
 export function giftHubStatus(status: string, tracking?: string | null): string {
-  if (status === GIFT_PENDING || status === GIFT_APPROVING) return "Placing your VIP gift order";
+  if (status === GIFT_PENDING || status === GIFT_APPROVING) return "Placing your Creator Kit order";
   if (status === GIFT_HELD) return "On hold — MVP team review before dispatch";
-  if (status === GIFT_DECLINED) return "Declined — this gift will not be dispatched";
-  if (status === GIFT_CANCELLED) return "Cancelled — this gift order will not be dispatched";
+  if (status === GIFT_DECLINED) return "Declined — this order will not be dispatched";
+  if (status === GIFT_CANCELLED) return "Cancelled — this order will not be dispatched";
   const label = giftStatusLabel(status);
   return tracking ? `${label} · ${tracking}` : label;
 }

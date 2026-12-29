@@ -36,10 +36,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const creator = await currentCreator();
   if (!admin && creator?.id !== row.creator_id) return new Response("Not found", { status: 404 });
 
+  const asciiName = row.filename.replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "") || "content";
   const headers = {
     "content-type": row.mime_type,
-    "content-disposition": `inline; filename="${row.filename.replace(/"/g, "")}"`,
-    "cache-control": "private, no-store",
+    "content-disposition": `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
+    "cache-control": "private, max-age=120",
     "accept-ranges": "bytes",
   };
 
