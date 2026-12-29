@@ -37,6 +37,9 @@ export async function POST(request: Request) {
   if (!request.body) return bad("Please retry this upload chunk.");
 
   const destination = chunkPath(uploadId, index);
-  await pipeline(Readable.fromWeb(request.body as never), createWriteStream(destination));
+  const partial = `${destination}.part`;
+  await pipeline(Readable.fromWeb(request.body as never), createWriteStream(partial));
+  const { rename } = await import("node:fs/promises");
+  await rename(partial, destination);
   return json({ ok: true, index });
 }

@@ -35,9 +35,14 @@ export async function POST(request: Request) {
   try {
     meta = JSON.parse(await readFile(`${chunkDir(id)}/meta.json`, "utf8")) as typeof meta;
   } catch {
+    const already = await sqlOne<{ id: string }>("select id from content_uploads where id = $1 and creator_id = $2", [id, creator.id]);
+    if (already) return json({ ok: true, id });
     return bad("Please restart this upload.");
   }
   if (meta.creatorId !== creator.id) return bad("Please restart this upload.", 403);
+
+  const already = await sqlOne<{ id: string }>("select id from content_uploads where id = $1 and creator_id = $2", [id, creator.id]);
+  if (already) return json({ ok: true, id });
 
   const count = await sqlOne<{ count: string }>("select count(*)::text as count from content_uploads where creator_id = $1", [creator.id]);
   if (Number(count?.count || 0) >= 24) return bad("Upload limit reached for this creator.");
@@ -84,7 +89,10 @@ export async function POST(request: Request) {
       id, creator_id, stage, kind, title, filename, mime_type, byte_size, storage, asset_path, bytes, status
     ) values ($1,$2,$3,$4,$5,$6,$7,$8,'disk',$9,null,'pending')`,
     [id, creator.id, stage, meta.kind, meta.title, meta.filename, meta.mimeType, written, assetPath],
-  );
+  ).catch(async (error) => {
+    const already = await sqlOne<{ id: string }>("select id from content_uploads where id = $1 and creator_id = $2", [id, creator.id]);
+    if (!already) throw error;
+  });
   await removeChunkDir(id);
 
   const uploadCount = Number(count?.count || 0) + 1;

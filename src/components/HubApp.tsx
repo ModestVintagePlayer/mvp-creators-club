@@ -6,6 +6,7 @@ import { GIFT_CANCELLED, GIFT_DECLINED, giftHubStatus, giftOrderOpen } from "@/l
 import { bagItemKey, bagItemQuantity, bagTotalUsd, formatUsd, parseStage1Bag, STAGE1_BAG_LIMIT_USD, type Stage1BagItem } from "@/lib/creator-bag";
 import { normalizeProvinceCode, regionsForCountry } from "@/lib/shipping";
 import { giftLabel, matchVariant, needsVariantChoice } from "@/lib/variants";
+import { ContentSubmit } from "./ContentSubmit";
 import { CreatorAgreementPanel } from "./CreatorAgreementPanel";
 import { HubInstagramEmbed, HubLookbook } from "./HubLookbook";
 import { KitAllowance, Stage1BagPicker, Stage1OrderSummary } from "./Stage1BagPicker";
@@ -47,8 +48,8 @@ type HubState = {
   };
   contracts: { id: string; kind: string; title: string; reference: string; status: string; signed_at: string | null }[];
   agreementSigned?: boolean;
-  orders: { id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; mode: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null; created_at: string }[];
-  uploads: { id: string; kind: string; title: string; status: string; mime_type: string; created_at: string; scaled_paid_ad?: boolean }[];
+  orders: { id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; mode: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null; created_at: string; delivered_at?: string | null }[];
+  uploads: { id: string; kind: string; title: string; filename?: string; status: string; mime_type: string; created_at: string; review_note?: string | null; scaled_paid_ad?: boolean }[];
   catalog: CatalogProduct[];
   instagramEmbedUrl: string | null;
 };
@@ -85,7 +86,6 @@ export function HubApp() {
   const [payoutEmail, setPayoutEmail] = useState("");
   const [copied, setCopied] = useState("");
   const [payoutNotice, setPayoutNotice] = useState("");
-  const [uploadProgress, setUploadProgress] = useState("");
 
   async function refresh() {
     const response = await fetch("/api/hub/me");
@@ -265,70 +265,6 @@ export function HubApp() {
     await refresh();
   }
 
-  async function uploadFiles(kind: "stills" | "video", files: FileList | null) {
-    const list = files ? Array.from(files) : [];
-    if (list.length === 0) return;
-    for (const file of list) {
-      const ok = await uploadOne(kind, file);
-      if (!ok) break;
-    }
-    await refresh();
-  }
-
-  async function uploadOne(kind: "stills" | "video", file: File): Promise<boolean> {
-    setUploadProgress(`Preparing ${file.name}…`);
-    const init = await fetch("/api/hub/upload/init", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        filename: file.name,
-        mimeType: file.type,
-        byteSize: file.size,
-        kind,
-        title: kind === "video" ? "Product video" : "Product-in-use stills",
-      }),
-    });
-    const started = await init.json();
-    if (!init.ok) {
-      setNotice(started.error || "Upload could not start.");
-      setUploadProgress("");
-      return false;
-    }
-    const chunkSize = Number(started.chunkSize) || 8 * 1024 * 1024;
-    const total = Math.ceil(file.size / chunkSize);
-    for (let index = 0; index < total; index += 1) {
-      const chunk = file.slice(index * chunkSize, Math.min(file.size, (index + 1) * chunkSize));
-      let sent = false;
-      for (let attempt = 0; attempt < 3 && !sent; attempt += 1) {
-        setUploadProgress(`Uploading ${file.name} · ${Math.round(((index + (attempt ? 0 : 1)) / total) * 100)}%`);
-        const response = await fetch("/api/hub/upload/chunk", {
-          method: "POST",
-          headers: {
-            "content-type": "application/octet-stream",
-            "x-upload-id": started.id,
-            "x-chunk-index": String(index),
-          },
-          body: chunk,
-        });
-        sent = response.ok;
-      }
-      if (!sent) {
-        setNotice("Upload failed. Please try again.");
-        setUploadProgress("");
-        return false;
-      }
-    }
-    const complete = await fetch("/api/hub/upload/complete", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: started.id }),
-    });
-    const data = await complete.json();
-    setUploadProgress("");
-    setNotice(complete.ok ? "Content uploaded for review." : data.error);
-    return complete.ok;
-  }
-
   const stageLabel = hub?.creator.stage === "paid" ? "Stage 3 · Paid Ambassador Program" : hub?.creator.stage === "s2" ? "Stage 2 · Creator Kit" : "Stage 1 · Creator Kit";
   const stage1Order = hub?.orders.find((o) => o.stage === "s1" && giftOrderOpen(o.status));
   const stage2Order = hub?.orders.find((o) => o.stage === "s2" && giftOrderOpen(o.status));
@@ -485,7 +421,9 @@ export function HubApp() {
                       {hub.creator.discount_code ? (
                         <p className="kit-code-line">Your code: {hub.creator.discount_code} · <button type="button" className="copy-inline" onClick={() => copyValue("code", hub.creator.discount_code || "")}>{copied === "code" ? "Copied" : "Copy"}</button></p>
                       ) : null}
-                      <button type="button" className="btn s2" disabled={stage1Bag.length === 0} onClick={() => { setNotice(""); setCheckoutStep(2); }}>Continue to shipping</button>
+                      <div className="kit-sticky">
+                        <button type="button" className="btn s2" disabled={stage1Bag.length === 0} onClick={() => { setNotice(""); setCheckoutStep(2); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Continue to shipping</button>
+                      </div>
                       {notice && checkoutStep === 1 ? <p className="kit-alert" role="alert">{notice}</p> : null}
                     </>
                   ) : (
@@ -512,7 +450,7 @@ export function HubApp() {
                           <label>Country<input autoComplete="country" value={hub.creator.country === "CA" ? "Canada" : hub.creator.country === "AU" ? "Australia" : "United States"} readOnly /></label>
                         </div>
                         <label>Phone<input autoComplete="tel" value={shipping.phone} onChange={(e) => setShipping({ ...shipping, phone: e.target.value })} /></label>
-                        <button type="button" className="text-link" onClick={() => setCheckoutStep(1)}>Back to Creator Kit</button>
+                        <button type="button" className="text-link" onClick={() => { setCheckoutStep(1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Back to Creator Kit</button>
                       </form>
                       <div>
                         <Stage1OrderSummary
@@ -548,53 +486,37 @@ export function HubApp() {
               </div>
             </section>
             {notice ? <p className="wrap" role="status">{notice}</p> : null}
+            {orderPlaced ? (
+              <nav className="hub-jump" aria-label="Hub sections">
+                <a href="#content">Content</a>
+                <a href="#earnings">Earnings</a>
+                <a href="#order">Order</a>
+              </nav>
+            ) : null}
             {orderPlaced ? <HubLookbook /> : null}
             {orderPlaced ? (
-            <section className="actions" aria-label="Creator Hub actions">
-              <div className="wrap grid3">
-                <article className="act">
-                  <p className="num">01</p>
-                  <h2>Upload Content</h2>
-                  <p>Send clean stills or a video of at least 30 seconds from your phone or desktop. Stage 1 asks for 5 unique stills in use plus 1 unboxing or product-in-use video within 45 days.</p>
-                  <label className="btn">Upload stills<input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => uploadFiles("stills", e.target.files)} /></label>
-                  <label className="btn outline" style={{ marginTop: 12 }}>Upload video<input type="file" accept="video/mp4,video/quicktime,video/webm" hidden onChange={(e) => uploadFiles("video", e.target.files)} /></label>
-                  {uploadProgress ? <p className="hint">{uploadProgress}</p> : null}
-                </article>
+              <ContentSubmit
+                stage={hub.creator.stage}
+                uploads={hub.uploads}
+                deliveredAt={stage1Order?.delivered_at || null}
+                onUploaded={refresh}
+              />
+            ) : null}
+            {orderPlaced ? (
+            <section className="actions actions-pair" aria-label="Code and bonuses">
+              <div className="wrap grid2">
                 <article className="act act-code">
-                  <p className="num">02</p>
                   <h2>Your Code</h2>
                   <p className="code-value">{hub.creator.discount_code || "Preparing your code"}</p>
                   {hub.creator.discount_code ? <button type="button" className="btn outline" onClick={() => copyValue("code", hub.creator.discount_code || "")}>{copied === "code" ? "Copied" : "Copy code"}</button> : null}
                 </article>
                 <article className="act act-compact">
-                  <p className="num">03</p>
                   <h2>Ad Scale Cash Bonuses</h2>
                   <p>When MVP scales a piece of your submitted content in paid ads past US$1,000 in ad spend, you unlock a US$200 cash bonus.</p>
                   <p className="hint">{hub.uploads.filter((item) => item.scaled_paid_ad).length > 0 ? `${hub.uploads.filter((item) => item.scaled_paid_ad).length} bonus${hub.uploads.filter((item) => item.scaled_paid_ad).length === 1 ? "" : "es"} earned` : "No scaled ads yet"}</p>
                 </article>
               </div>
             </section>
-            ) : null}
-            {orderPlaced ? (
-              <section className="mine mine-uploads">
-                <div className="wrap">
-                  <article className="mc">
-                    <h3>My Uploaded Content</h3>
-                    <ul className="clist">
-                      {hub.uploads.length === 0 ? <li><p className="mc-meta plain">No content uploaded yet.</p></li> : null}
-                      {hub.uploads.map((item) => (
-                        <li key={item.id}>
-                          <div>
-                            <p className="mc-title">{item.title}</p>
-                            <p className="mc-meta plain"><a className="lnk" href={`/api/files/${item.id}`}>Preview</a></p>
-                          </div>
-                          <span className={`status${item.status === "approved" ? " ok" : ""}`}>{item.scaled_paid_ad ? "Scaled Paid Ad · US$200 Bonus Earned" : item.status === "approved" ? "Approved" : item.status === "changes" ? "Revisions Requested" : "Pending Review"}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </article>
-                </div>
-              </section>
             ) : null}
             {orderPlaced ? <HubInstagramEmbed embedUrl={hub.instagramEmbedUrl} /> : null}
 
@@ -674,7 +596,7 @@ export function HubApp() {
               </div>
             </section>
 
-            <section className="mine">
+            <section className="mine" id="order">
               <div className="wrap">
                 <div className="mine-head">
                   <p className="eyebrow">Your hub</p>
@@ -761,7 +683,7 @@ export function HubApp() {
                                   <label>Country<input autoComplete="country" value={hub.creator.country === "CA" ? "Canada" : hub.creator.country === "AU" ? "Australia" : "United States"} readOnly /></label>
                                 </div>
                                 <label>Phone<input autoComplete="tel" value={shipping.phone} onChange={(e) => setShipping({ ...shipping, phone: e.target.value })} /></label>
-                                <button type="button" className="text-link" onClick={() => setCheckoutStep(1)}>Back to Creator Kit</button>
+                                <button type="button" className="text-link" onClick={() => { setCheckoutStep(1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Back to Creator Kit</button>
                               </form>
                               <div>
                                 <Stage1OrderSummary
