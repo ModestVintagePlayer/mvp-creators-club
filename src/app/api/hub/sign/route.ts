@@ -57,7 +57,7 @@ export async function POST(request: Request) {
     signedName,
     signedAt,
     signedIp: ip,
-    consentText: agreementConsent(contract.kind, agreementTitle(contract.kind)),
+    consentText: agreementConsent(contract.kind),
   });
 
   const updated = await sqlOne<{ id: string }>(

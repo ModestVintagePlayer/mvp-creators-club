@@ -49,7 +49,7 @@ type HubState = {
   contracts: { id: string; kind: string; title: string; reference: string; status: string; signed_at: string | null }[];
   agreementSigned?: boolean;
   orders: { id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; mode: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null; created_at: string; delivered_at?: string | null }[];
-  uploads: { id: string; kind: string; title: string; filename?: string; status: string; mime_type: string; created_at: string; review_note?: string | null; scaled_paid_ad?: boolean }[];
+  uploads: { id: string; stage?: string; kind: string; title: string; filename?: string; status: string; mime_type: string; created_at: string; review_note?: string | null; scaled_paid_ad?: boolean }[];
   catalog: CatalogProduct[];
   instagramEmbedUrl: string | null;
 };
@@ -498,7 +498,7 @@ export function HubApp() {
               <ContentSubmit
                 stage={hub.creator.stage}
                 uploads={hub.uploads}
-                deliveredAt={stage1Order?.delivered_at || null}
+                deliveredAt={(hub.creator.stage === "s2" ? stage2Order?.delivered_at : stage1Order?.delivered_at) || null}
                 onUploaded={refresh}
               />
             ) : null}

@@ -7,6 +7,7 @@ export type SubmittedUpload = {
   kind: string;
   title: string;
   filename?: string;
+  stage?: string;
   mime_type: string;
   status: string;
   review_note?: string | null;
@@ -43,14 +44,12 @@ function detectFile(file: File): { kind: "stills" | "video"; mimeType: string } 
   const type = file.type.trim().toLowerCase();
   if (type === "image/jpeg" || type === "image/png" || type === "image/webp") return { kind: "stills", mimeType: type };
   if (type === "video/mp4" || type === "video/quicktime" || type === "video/webm") return { kind: "video", mimeType: type };
-  if (!type) {
-    if (ext === "jpg" || ext === "jpeg") return { kind: "stills", mimeType: "image/jpeg" };
-    if (ext === "png") return { kind: "stills", mimeType: "image/png" };
-    if (ext === "webp") return { kind: "stills", mimeType: "image/webp" };
-    if (ext === "mp4") return { kind: "video", mimeType: "video/mp4" };
-    if (ext === "mov") return { kind: "video", mimeType: "video/quicktime" };
-    if (ext === "webm") return { kind: "video", mimeType: "video/webm" };
-  }
+  if (ext === "jpg" || ext === "jpeg") return { kind: "stills", mimeType: "image/jpeg" };
+  if (ext === "png") return { kind: "stills", mimeType: "image/png" };
+  if (ext === "webp") return { kind: "stills", mimeType: "image/webp" };
+  if (ext === "mp4") return { kind: "video", mimeType: "video/mp4" };
+  if (ext === "mov") return { kind: "video", mimeType: "video/quicktime" };
+  if (ext === "webm") return { kind: "video", mimeType: "video/webm" };
   return null;
 }
 
@@ -68,15 +67,22 @@ function readVideoDuration(file: File): Promise<number | null> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement("video");
-    video.preload = "metadata";
-    video.onloadedmetadata = () => {
-      const duration = Number.isFinite(video.duration) ? video.duration : null;
+    let settled = false;
+    const finish = (duration: number | null) => {
+      if (settled) return;
+      settled = true;
       URL.revokeObjectURL(url);
       resolve(duration);
     };
+    const timer = window.setTimeout(() => finish(null), 3000);
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      finish(Number.isFinite(video.duration) ? video.duration : null);
+    };
     video.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
+      window.clearTimeout(timer);
+      finish(null);
     };
     video.src = url;
   });
@@ -111,7 +117,15 @@ async function withBackoff<T>(task: () => Promise<T>, signal: AbortSignal): Prom
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (signal.aborted) throw new Error("cancelled");
     try {
-      return await task();
+      const result = await task();
+      const status = result && typeof result === "object" && "status" in result ? Number((result as { status: number }).status) : 0;
+      if (status === 429 || status >= 500) {
+        last = new Error("retry");
+        if (attempt === 3) return result;
+        await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** attempt));
+        continue;
+      }
+      return result;
     } catch (error) {
       last = error;
       if (signal.aborted || (error instanceof Error && error.message === "cancelled")) throw error;
@@ -141,8 +155,14 @@ export function ContentSubmit({
   const queueRef = useRef(queue);
   queueRef.current = queue;
 
-  const photos = uploads.filter((item) => item.kind !== "video").length;
-  const videos = uploads.filter((item) => item.kind === "video").length;
+  const stageUploads = uploads.filter((item) => (item.stage || "s1") === (stage === "s1" ? "s1" : "s2") && item.status !== "changes");
+  const photos = stageUploads.filter((item) => item.kind !== "video").length;
+  const videos = stageUploads.filter((item) => item.kind === "video").length;
+  const [touchPicker, setTouchPicker] = useState(false);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const activeRef = useRef(0);
+  const pendingRef = useRef<QueueItem[]>([]);
+  const cancelledRef = useRef<Set<string>>(new Set());
   const showStage1 = stage === "s1";
   const showStage2 = stage === "s2";
   const uploading = queue.some((item) => item.status === "uploading" || item.status === "queued");
@@ -156,6 +176,14 @@ export function ContentSubmit({
     window.addEventListener("beforeunload", onLeave);
     return () => window.removeEventListener("beforeunload", onLeave);
   }, []);
+
+  useEffect(() => {
+    setTouchPicker(window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window);
+  }, []);
+
+  useEffect(() => {
+    setQueue((current) => current.filter((item) => !(item.status === "done" && item.uploadId && uploads.some((upload) => upload.id === item.uploadId))));
+  }, [uploads]);
 
   useEffect(() => {
     if (!preview) return;
@@ -192,11 +220,6 @@ export function ContentSubmit({
         continue;
       }
       seen.add(key);
-      let warning = "";
-      if (detected.kind === "video") {
-        const duration = await readVideoDuration(file);
-        if (duration !== null && duration < 30) warning = "This video is under 30 seconds. You can still upload it.";
-      }
       accepted.push({
         key,
         file,
@@ -206,17 +229,38 @@ export function ContentSubmit({
         progress: 0,
         status: "queued",
         message: "",
-        warning,
+        warning: "",
         uploadId: "",
       });
+      if (detected.kind === "video") {
+        void readVideoDuration(file).then((duration) => {
+          if (duration !== null && duration < 30) {
+            updateItem(key, { warning: "This video is under 30 seconds. You can still upload it." });
+          }
+        });
+      }
     }
     setMessages(nextMessages);
     if (accepted.length === 0) return;
     setQueue((current) => [...current, ...accepted]);
-    for (const item of accepted) void uploadItem(item);
+    pendingRef.current.push(...accepted);
+    pumpQueue();
+  }
+
+  function pumpQueue() {
+    while (activeRef.current < 2 && pendingRef.current.length > 0) {
+      const item = pendingRef.current.shift();
+      if (!item || cancelledRef.current.has(item.key)) continue;
+      activeRef.current += 1;
+      void uploadItem(item).finally(() => {
+        activeRef.current = Math.max(0, activeRef.current - 1);
+        pumpQueue();
+      });
+    }
   }
 
   async function uploadItem(item: QueueItem) {
+    if (cancelledRef.current.has(item.key)) return;
     const controller = new AbortController();
     abortRef.current[item.key] = controller;
     updateItem(item.key, { status: "uploading", progress: 0, message: "" });
@@ -278,8 +322,14 @@ export function ContentSubmit({
         controller.signal,
       );
       if (!complete.ok) throw new Error(complete.json.error || "The upload could not be finished.");
-      updateItem(item.key, { status: "done", progress: 100, message: "Uploaded" });
-      await onUploaded();
+      updateItem(item.key, { status: "done", progress: 100, message: "Uploaded", uploadId });
+      const warning = queueRef.current.find((entry) => entry.key === item.key)?.warning || item.warning;
+      if (warning) setNotes((current) => ({ ...current, [uploadId]: warning }));
+      try {
+        await onUploaded();
+      } catch {
+        // The file is already saved. A refresh failure should not mark it failed.
+      }
     } catch (error) {
       if (controller.signal.aborted || (error instanceof Error && error.message === "cancelled")) {
         updateItem(item.key, { status: "cancelled", message: "Cancelled" });
@@ -293,17 +343,24 @@ export function ContentSubmit({
   }
 
   function cancelItem(key: string) {
+    cancelledRef.current.add(key);
+    pendingRef.current = pendingRef.current.filter((item) => item.key !== key);
     abortRef.current[key]?.abort();
     updateItem(key, { status: "cancelled", message: "Cancelled" });
   }
 
   function retryItem(key: string) {
     const item = queueRef.current.find((entry) => entry.key === key);
-    if (item) void uploadItem(item);
+    if (!item) return;
+    cancelledRef.current.delete(key);
+    updateItem(key, { status: "queued", message: "", progress: 0 });
+    pendingRef.current.push({ ...item, status: "queued", message: "", progress: 0 });
+    pumpQueue();
   }
 
-  const windowCopy = deliveredAt
-    ? `45-day window: delivered ${new Date(deliveredAt).toLocaleDateString()}.`
+  const due = deliveredAt ? new Date(new Date(deliveredAt).getTime() + 45 * 24 * 60 * 60 * 1000) : null;
+  const windowCopy = due
+    ? `Due ${due.toLocaleDateString()}.`
     : "The 45-day window starts when your kit is delivered.";
 
   return (
@@ -348,7 +405,7 @@ export function ContentSubmit({
           <button type="button" className="btn" onClick={() => inputRef.current?.click()}>
             Add photos or video
           </button>
-          <p>Drop files here, or use the button. Photos and videos can be added together.</p>
+          <p>{touchPicker ? "You can choose several photos and videos at once." : "Drop files here, or use the button. Photos and videos can be added together."}</p>
         </div>
         {uploading ? <p className="content-hint">Keep this page open while files upload.</p> : null}
         {messages.length > 0 ? (
@@ -390,7 +447,8 @@ export function ContentSubmit({
               ) : (
                 <img src={`/api/files/${item.id}`} alt="" loading="lazy" />
               )}
-              <span className="upload-status">{item.scaled_paid_ad ? "Approved" : statusLabel(item.status)}</span>
+              <span className="upload-status">{item.scaled_paid_ad ? "Scaled Paid Ad · US$200 Bonus Earned" : statusLabel(item.status)}</span>
+              {notes[item.id] ? <span className="upload-note">{notes[item.id]}</span> : null}
               {item.review_note ? <span className="upload-note">{item.review_note}</span> : null}
             </button>
           ))}

@@ -54,7 +54,7 @@ function wordmark(origin?: string | null): string {
 }
 
 function cta(href: string, label: string): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 8px;">
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 28px;">
     <tr>
       <td style="background:${GREEN};">
         <a href="${escapeHtml(href)}" style="display:inline-block;padding:14px 22px;font-family:${SANS};font-size:12px;letter-spacing:.16em;text-transform:uppercase;text-decoration:none;color:${CREAM};">${escapeHtml(label)}</a>

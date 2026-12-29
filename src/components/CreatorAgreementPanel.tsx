@@ -26,7 +26,7 @@ export function CreatorAgreementPanel({
   onSigned: () => Promise<void> | void;
 }) {
   const agreementKind: AgreementKind = kind === "stage2" || kind === "paid" ? kind : "stage1";
-  const consent = agreementConsent(agreementKind, title);
+  const consent = agreementConsent(agreementKind);
   const [accepted, setAccepted] = useState(false);
   const [signedName, setSignedName] = useState("");
   const [error, setError] = useState("");
@@ -101,7 +101,7 @@ export function CreatorAgreementPanel({
         <input value={signedName} onChange={(e) => setSignedName(e.target.value)} placeholder={defaultName} autoComplete="name" />
       </label>
       {error ? <p className="agreement-error" role="alert">{error}</p> : null}
-      <button type="submit" className="btn" disabled={submitting || !accepted || !body}>{submitting ? "Signing…" : agreementSignLabel(agreementKind, title)}</button>
+      <button type="submit" className="btn" disabled={submitting || !accepted || !body}>{submitting ? "Signing…" : agreementSignLabel(agreementKind)}</button>
     </form>
   );
 }
