@@ -12,9 +12,9 @@ When an admin approves a creator, the app issues a unique 10% follower code and 
 
 Attributed Shopify orders earn 15% commission on the net product subtotal, excluding shipping and tax. Commissions stay pending for 30 days, then become eligible for the monthly payout. Creators save a PayPal or Wise email in the Hub. Admins use the Payouts tab to sync orders, export the monthly CSV, and mark payouts paid.
 
-Set `ADMIN_ACCESS_KEY` before using the admin key form. The app never generates or returns an admin key. Local data and uploads live under `DATA_DIR` (`./data` by default). Render hosting notes are in `DEPLOY_RENDER.md`.
+Set `ADMIN_ACCESS_KEY` for maintenance scripts that call the admin key login endpoint. The app never generates or returns an admin key. Local data and uploads live under `DATA_DIR` (`./data` by default). Render hosting notes are in `DEPLOY_RENDER.md`.
 
-`josh@themvp.co.nz` and `info@themvp.co.nz` can request a one-time Admin sign-in link from the same Creator Hub form. Completing that link opens `/admin`. Override the list with `ADMIN_EMAILS`. The admin access key on `/admin` remains available as a fallback. Admin emails are never treated as creator accounts.
+Creator Hub sign-in links stay usable for 2 days and can be opened more than once during that time. Each approved creator link opens only that creator's `/hub`. Only `josh@themvp.co.nz` and `info@themvp.co.nz` can receive an Admin sign-in link, and only those exact addresses open `/admin` as admin. Other `@themvp.co.nz` addresses, plus-aliases such as `josh+test@`, and any `ADMIN_EMAILS` override do not get admin access. Those admin links also stay usable for 2 days and can be opened more than once. The admin access key login remains available for maintenance scripts and is not shown on the `/admin` screen. Admin emails are never treated as creator accounts. A creator session cannot read admin data or run admin actions.
 
 Gift orders use the approved creator country and, for Stage 1, the approved piece and option. The server checks those values against the live catalog before a gift can wait for admin approval.
 

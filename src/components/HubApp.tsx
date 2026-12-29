@@ -56,6 +56,7 @@ export function HubApp() {
   const [sent, setSent] = useState(false);
   const [message, setMessage] = useState("");
   const [invalid, setInvalid] = useState(false);
+  const [expiredLink, setExpiredLink] = useState(false);
   const [hub, setHub] = useState<HubState | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
@@ -150,6 +151,7 @@ export function HubApp() {
   }
 
   useEffect(() => {
+    setExpiredLink(new URLSearchParams(window.location.search).get("error") === "link");
     refresh().finally(() => setLoading(false));
   }, []);
 
@@ -166,6 +168,10 @@ export function HubApp() {
       body: JSON.stringify({ email }),
     });
     const data = await response.json();
+    setExpiredLink(false);
+    if (window.location.search.includes("error=link")) {
+      window.history.replaceState(null, "", "/hub");
+    }
     setSent(true);
     setMessage(data.message || data.error || "");
   }
@@ -352,6 +358,7 @@ export function HubApp() {
                 <h1 id="loginTitle">Creator<br /><em style={{ fontStyle: "italic", fontWeight: 400 }}>Hub</em></h1>
                 {!sent ? (
                   <>
+                    {expiredLink ? <p className="login-expired" role="status">That link has expired, request a new one.</p> : null}
                     <p className="helper">Enter your approved email address to receive a private sign-in link.</p>
                     <form className={invalid ? "invalid" : ""} onSubmit={sendLink} noValidate>
                       <label htmlFor="em">Email address</label>
