@@ -5,7 +5,7 @@ export const BRAND = {
     "Modest Vintage Player creates beautiful, functional sporting goods inspired by the players and playing days of earlier eras. Our pieces are handcrafted and small-batch produced with close attention to detail, made to be played with and kept.",
   pillars: [
     { title: "Heritage", copy: "Inspired by the athletes and style of bygone eras, built for how people play today." },
-    { title: "Craft", copy: "Handcrafted in small batches from premium genuine leathers and heavy-duty canvas, with precision stitching and finishing." },
+    { title: "Craft", copy: "Made in small batches by expert artisans, using premium materials." },
     { title: "Understated", copy: "Let the game and the gear speak. Confidence over hype." },
     { title: "Made to be used", copy: "Our gear belongs on the course, in the gym and on the court, and gains character with time." },
   ],
