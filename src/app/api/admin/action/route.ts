@@ -110,7 +110,8 @@ export async function POST(request: Request) {
     } else if (action === "decline_gift") {
       await declineGiftOrder(id);
     } else if (action === "dispatch") {
-      await markDispatched(id, cleanText(body?.tracking, 80), origin);
+      const tracking = cleanText(body?.tracking, 80);
+      await markDispatched(id, tracking === "TRACKING-PENDING" ? "" : tracking, origin);
     } else if (action === "deliver") {
       await markGiftDelivered(id, origin);
     } else if (action === "set_instagram_embed") {

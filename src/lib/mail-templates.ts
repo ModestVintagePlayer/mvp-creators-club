@@ -505,7 +505,7 @@ export function kitDeliveredEmail(input: {
     input.stage === "s2"
       ? "Within 45 days of delivery, upload at least 5 photos, publish 1 tagged social post, and upload at least one video of at least 30 seconds."
       : "Within 45 days of delivery, upload at least 5 photos and 1 video of at least 30 seconds.";
-  const sportLine = sport ? ` A good place to start is ${sport}.` : "";
+  const sportLine = sport ? ` We can't wait to see ${sport}.` : "";
   const hub = hubPlain(input.origin);
   return {
     subject: `Your Creator Kit has arrived, ${given}`,

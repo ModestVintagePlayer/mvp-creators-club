@@ -68,6 +68,12 @@ const EMAIL_LABEL: Record<string, string> = {
 function emailLabel(template: string): string {
   return EMAIL_LABEL[template] || template;
 }
+
+function promptTracking(current?: string | null): string | null {
+  const value = window.prompt("Optional tracking number", current && current !== "TRACKING-PENDING" ? current : "");
+  if (value === null) return null;
+  return value.trim();
+}
 const ADMIN_TABS = new Set(["roster", "gifts", "content", "contracts", "emails", "payouts"]);
 const ADMIN_RETURN_KEY = "mvp_admin_return";
 
@@ -740,7 +746,7 @@ export function AdminApp() {
                             ) : null}
                             {giftCanFulfil(o.status) ? (
                               <>
-                                <button type="button" className="mini" onClick={() => act("dispatch", o.id, { tracking: o.tracking_number || "TRACKING-PENDING" })}>Mark dispatched</button>
+                                <button type="button" className="mini" onClick={() => { const tracking = promptTracking(o.tracking_number); if (tracking === null) return; void act("dispatch", o.id, { tracking }); }}>Mark dispatched</button>
                                 <button type="button" className="mini" onClick={() => act("deliver", o.id)}>Mark delivered</button>
                               </>
                             ) : null}
@@ -774,7 +780,7 @@ export function AdminApp() {
                         ) : null}
                         {giftCanFulfil(o.status) ? (
                           <>
-                            <button type="button" className="mini" onClick={() => act("dispatch", o.id, { tracking: o.tracking_number || "TRACKING-PENDING" })}>Mark dispatched</button>
+                            <button type="button" className="mini" onClick={() => { const tracking = promptTracking(o.tracking_number); if (tracking === null) return; void act("dispatch", o.id, { tracking }); }}>Mark dispatched</button>
                             <button type="button" className="mini" onClick={() => act("deliver", o.id)}>Mark delivered</button>
                           </>
                         ) : null}

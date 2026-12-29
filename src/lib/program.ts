@@ -380,9 +380,10 @@ export async function markDispatched(orderId: string, tracking: string, origin?:
     throw new Error("Approve this gift order before marking it dispatched.");
   }
   const alreadyShipped = order.status === "shipped";
+  const trackingNumber = tracking === "TRACKING-PENDING" ? "" : tracking;
   await sql(
     "update gift_orders set status = 'shipped', tracking_number = $2, shipped_at = now() where id = $1",
-    [orderId, tracking || null],
+    [orderId, trackingNumber || null],
   );
   if (!alreadyShipped && (order.stage === "s1" || order.stage === "s2")) {
     const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [order.creator_id]);
@@ -390,7 +391,7 @@ export async function markDispatched(orderId: string, tracking: string, origin?:
       const mail = kitDispatchedEmail(
         creator.full_name,
         giftLabel(order.product_title, order.variant_title),
-        tracking ? `Tracking: ${tracking}` : "Tracking will follow from the warehouse.",
+        trackingNumber ? `Tracking: ${trackingNumber}` : "Tracking will follow from the warehouse.",
         sportLabelList(creator.sports || []),
         origin,
         order.stage === "s2" ? "s2" : "s1",
