@@ -1,4 +1,5 @@
-import { currentCreator } from "@/lib/auth";
+import { cookies } from "next/headers";
+import { currentAdmin, currentCreator } from "@/lib/auth";
 import { ensureStage1Contract } from "@/lib/program";
 import { stage1AgreementSigned } from "@/lib/onboarding";
 import { creatorEarnings } from "@/lib/affiliate";
@@ -42,5 +43,6 @@ export async function GET() {
     instagramEmbedUrl,
     earnings,
     agreementSigned: signed,
+    adminPreview: (await cookies()).get("mvp_hub_preview")?.value === "1" && (await currentAdmin()),
   });
 }

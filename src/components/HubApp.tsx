@@ -6,9 +6,12 @@ import { GIFT_CANCELLED, GIFT_DECLINED, giftHubStatus, giftOrderOpen } from "@/l
 import { bagItemKey, bagItemQuantity, bagTotalUsd, formatUsd, parseStage1Bag, STAGE1_BAG_LIMIT_USD, type Stage1BagItem } from "@/lib/creator-bag";
 import { normalizeProvinceCode, regionsForCountry } from "@/lib/shipping";
 import { giftLabel, matchVariant, needsVariantChoice } from "@/lib/variants";
+import { PREVIEW_CONTRACT_ID, PREVIEW_ORDER_ID, previewStepHref, type PreviewStep } from "@/lib/creator-preview";
+import { hubFetch, setCreatorPreviewActive } from "@/lib/hub-guard";
 import { BrandSummary } from "./BrandGuide";
-import { ContentSubmit } from "./ContentSubmit";
+import { ContentSubmit, type SubmittedUpload } from "./ContentSubmit";
 import { CreatorAgreementPanel } from "./CreatorAgreementPanel";
+import { CreatorPreviewBar } from "./CreatorPreviewBar";
 import { HubInstagramEmbed, HubLookbook } from "./HubLookbook";
 import { KitAllowance, Stage1BagPicker, Stage1OrderSummary } from "./Stage1BagPicker";
 import { VariantFields } from "./VariantFields";
@@ -53,9 +56,19 @@ type HubState = {
   uploads: { id: string; stage?: string; kind: string; title: string; filename?: string; status: string; mime_type: string; created_at: string; review_note?: string | null; scaled_paid_ad?: boolean }[];
   catalog: CatalogProduct[];
   instagramEmbedUrl: string | null;
+  adminPreview?: boolean;
 };
 
-export function HubApp() {
+type PreviewPayload = {
+  creator: HubState["creator"];
+  catalog: HubState["catalog"];
+  agreementTitle: string;
+  agreementHtml: string;
+  acceptanceSubject: string;
+  acceptanceHtml: string;
+};
+
+export function HubApp({ previewStep = null }: { previewStep?: PreviewStep | null }) {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [message, setMessage] = useState("");
@@ -65,8 +78,8 @@ export function HubApp() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [signedName, setSignedName] = useState("");
-  const [justSigned, setJustSigned] = useState(false);
-  const [kitOpen, setKitOpen] = useState(false);
+  const [justSigned, setJustSigned] = useState(previewStep === "welcome");
+  const [kitOpen, setKitOpen] = useState(previewStep === "kit");
   const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
   const [placing, setPlacing] = useState(false);
   const [shipping, setShipping] = useState({
@@ -87,8 +100,75 @@ export function HubApp() {
   const [payoutEmail, setPayoutEmail] = useState("");
   const [copied, setCopied] = useState("");
   const [payoutNotice, setPayoutNotice] = useState("");
+  const [previewPhase, setPreviewPhase] = useState<PreviewStep | null>(previewStep);
+  const [previewPayload, setPreviewPayload] = useState<PreviewPayload | null>(null);
+  const [previewSigned, setPreviewSigned] = useState(previewStep === "welcome" || previewStep === "kit" || previewStep === "hub");
+  const [previewDelivered, setPreviewDelivered] = useState(previewStep === "hub");
+  const [previewUploads, setPreviewUploads] = useState<SubmittedUpload[]>([]);
+  const previewMode = Boolean(previewStep);
+  if (typeof window !== "undefined") setCreatorPreviewActive(previewMode);
+
+  function applyPreviewStep(step: PreviewStep) {
+    setPreviewPhase(step);
+    setPreviewSigned(step === "welcome" || step === "kit" || step === "hub");
+    setPreviewDelivered(step === "hub");
+    setJustSigned(step === "welcome");
+    setKitOpen(step === "kit" || step === "hub");
+    setCheckoutStep(1);
+    setNotice("");
+    window.history.replaceState(null, "", previewStepHref(step));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function previewHubState(): HubState | null {
+    if (!previewPayload || !previewPhase) return null;
+    const signed = previewSigned || previewPhase === "welcome" || previewPhase === "kit" || previewPhase === "hub";
+    const delivered = previewDelivered || previewPhase === "hub";
+    return {
+      creator: {
+        ...previewPayload.creator,
+        discount_code: signed ? previewPayload.creator.discount_code : null,
+        referral_link: signed ? previewPayload.creator.referral_link : null,
+        payout_method: payoutMethod === "paypal" && !payoutEmail ? previewPayload.creator.payout_method : payoutMethod,
+        payout_email: payoutEmail || previewPayload.creator.payout_email,
+      },
+      earnings: { totalOrders: 0, pendingCents: 0, approvedCents: 0, paidCents: 0, orders: [], payouts: [] },
+      contracts: [{
+        id: PREVIEW_CONTRACT_ID,
+        kind: "stage1",
+        title: previewPayload.agreementTitle,
+        reference: "PREVIEW",
+        status: signed ? "signed" : "sent",
+        signed_at: signed ? new Date().toISOString() : null,
+      }],
+      agreementSigned: signed,
+      orders: delivered ? [{
+        id: PREVIEW_ORDER_ID,
+        stage: "s1",
+        product_title: stage1Bag.length ? stage1Bag.map((item) => item.productTitle).join(" + ") : "Creator Kit preview",
+        product_image: stage1Bag[0]?.productImage || null,
+        shopify_order_ref: "PREVIEW",
+        shopify_order_id: null,
+        status: "delivered",
+        tracking_number: null,
+        mode: "preview",
+        variant_title: null,
+        bag_json: null,
+        shipping_address: previewPayload.creator.address_line,
+        created_at: new Date().toISOString(),
+        delivered_at: new Date().toISOString(),
+      }] : [],
+      uploads: previewUploads,
+      catalog: signed ? previewPayload.catalog : [],
+      instagramEmbedUrl: null,
+    };
+  }
 
   async function refresh() {
+    if (previewMode) {
+      setHub(previewHubState());
+      return;
+    }
     const response = await fetch("/api/hub/me");
     if (!response.ok) {
       setHub(null);
@@ -145,20 +225,58 @@ export function HubApp() {
 
   async function savePayout(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch("/api/hub/payout-method", {
+    const response = await hubFetch("/api/hub/payout-method", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ method: payoutMethod, email: payoutEmail }),
     });
     const data = await response.json();
-    setPayoutNotice(response.ok ? "Payout method saved." : data.error || "Could not save payout method.");
-    await refresh();
+    setPayoutNotice(response.ok ? (previewMode ? "Preview only. Nothing was saved." : "Payout method saved.") : data.error || "Could not save payout method.");
+    if (!previewMode) await refresh();
   }
 
   useEffect(() => {
+    setCreatorPreviewActive(previewMode);
+    return () => setCreatorPreviewActive(false);
+  }, [previewMode]);
+
+  useEffect(() => {
     setExpiredLink(new URLSearchParams(window.location.search).get("error") === "link");
-    refresh().finally(() => setLoading(false));
-  }, []);
+    if (!previewMode) {
+      refresh().finally(() => setLoading(false));
+      return;
+    }
+    fetch("/api/admin/creator-preview")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Preview could not be opened.");
+        return response.json() as Promise<PreviewPayload>;
+      })
+      .then((payload) => {
+        setPreviewPayload(payload);
+        setSignedName(payload.creator.full_name);
+        const nameParts = payload.creator.full_name.trim().split(/\s+/);
+        setShipping({
+          firstName: nameParts[0] || "",
+          lastName: nameParts.slice(1).join(" ") || "",
+          address1: payload.creator.address_line || "",
+          address2: "",
+          city: payload.creator.city || "",
+          province: normalizeProvinceCode(payload.creator.country, payload.creator.region || "") || payload.creator.region || "",
+          zip: payload.creator.postcode || "",
+          phone: "5550100",
+        });
+        setPayoutMethod(payload.creator.payout_method || "paypal");
+        setPayoutEmail(payload.creator.payout_email || "");
+      })
+      .catch(() => setNotice("Preview could not be opened."))
+      .finally(() => setLoading(false));
+  }, [previewMode]);
+
+  useEffect(() => {
+    if (!previewMode || !previewPayload) return;
+    setHub(previewHubState());
+    setSignedName(previewPayload.creator.full_name);
+  }, [previewMode, previewPayload, previewPhase, previewSigned, previewDelivered, previewUploads, stage1Bag, payoutMethod, payoutEmail]);
 
   async function sendLink(event: FormEvent) {
     event.preventDefault();
@@ -167,7 +285,7 @@ export function HubApp() {
       return;
     }
     setInvalid(false);
-    const response = await fetch("/api/hub/magic", {
+    const response = await hubFetch("/api/hub/magic", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ email }),
@@ -182,7 +300,11 @@ export function HubApp() {
   }
 
   async function signOut() {
-    await fetch("/api/hub/logout", { method: "POST" });
+    if (previewMode || hub?.adminPreview) {
+      window.location.href = "/admin";
+      return;
+    }
+    await hubFetch("/api/hub/logout", { method: "POST" });
     setHub(null);
     setSent(false);
   }
@@ -191,6 +313,11 @@ export function HubApp() {
     setJustSigned(true);
     setNotice("");
     window.scrollTo({ top: 0, behavior: "smooth" });
+    if (previewMode) {
+      setPreviewSigned(true);
+      applyPreviewStep("welcome");
+      return;
+    }
     await refresh();
   }
 
@@ -221,7 +348,7 @@ export function HubApp() {
       }
       setPlacing(true);
       try {
-        const response = await fetch("/api/hub/order", {
+        const response = await hubFetch("/api/hub/order", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -232,8 +359,13 @@ export function HubApp() {
           }),
         });
         const data = await response.json().catch(() => ({} as { error?: string; message?: string }));
-        setNotice(response.ok ? (data.message || "Order confirmed.") : data.error || "The order could not be confirmed.");
+        setNotice(response.ok ? (previewMode ? "Preview order confirmed. Nothing was saved." : data.message || "Order confirmed.") : data.error || "The order could not be confirmed.");
         if (response.ok) setCheckoutStep(1);
+        if (response.ok && previewMode) {
+          setPreviewDelivered(true);
+          applyPreviewStep("hub");
+          return;
+        }
         await refresh();
       } catch {
         setNotice("The order could not be confirmed. Check your connection and try again.");
@@ -249,7 +381,7 @@ export function HubApp() {
       return;
     }
     setPlacing(true);
-    const response = await fetch("/api/hub/order", {
+    const response = await hubFetch("/api/hub/order", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -286,19 +418,42 @@ export function HubApp() {
 
   return (
     <>
+      {previewMode && previewPhase ? <CreatorPreviewBar step={previewPhase} onStep={applyPreviewStep} /> : null}
+      {!previewMode && hub?.adminPreview ? (
+        <div className="preview-bar">
+          <div className="preview-bar-row">
+            <span>Previewing this creator</span>
+            <a className="preview-back" href="/admin">Back to admin</a>
+          </div>
+        </div>
+      ) : null}
       <header className={!hub ? "site-head site-head-login" : "site-head"}>
         <div className="wrap">
           <a className="site-logo" href="/" aria-label="Modest Vintage Player, back to the MVP Creators Club"><img src="/assets/mvp-wordmark-green.png" alt="Modest Vintage Player" /></a>
           {!hub ? (
             <div className="head-right"><a className="prog" href="/">MVP Creators Club</a></div>
           ) : (
-            <div className="head-right"><button type="button" className="quiet" onClick={signOut}>Sign out</button></div>
+            <div className="head-right">
+              {previewMode || hub.adminPreview ? null : <button type="button" className="quiet" onClick={signOut}>Sign out</button>}
+            </div>
           )}
         </div>
       </header>
       <main>
         {loading ? <p className="wrap" style={{ padding: "48px 0" }}>Loading…</p> : null}
-        {!loading && !hub ? (
+        {previewMode && !loading && !previewPayload ? <p className="wrap" role="alert">{notice || "Preview could not be opened."}</p> : null}
+        {previewMode && !loading && previewPhase === "email" && previewPayload ? (
+          <section className="onboard preview-email">
+            <div className="wrap">
+              <p className="eyebrow">Acceptance email</p>
+              <h1>{previewPayload.acceptanceSubject}</h1>
+              <p className="onboard-lead">This is the acceptance email a newly approved creator receives. Nothing is sent in preview.</p>
+              <iframe className="preview-email-frame" title="Acceptance email" srcDoc={previewPayload.acceptanceHtml} />
+              <button type="button" className="btn" onClick={() => applyPreviewStep("agreement")}>Review your agreement</button>
+            </div>
+          </section>
+        ) : null}
+        {!loading && !hub && !previewMode ? (
           <section className="login" aria-labelledby="loginTitle">
             <div className="login-side">
               <div className="login-card">
@@ -333,7 +488,7 @@ export function HubApp() {
           </section>
         ) : null}
 
-        {hub && onboardingAgreement ? (
+        {hub && onboardingAgreement && previewPhase !== "email" ? (
           <section className="onboard">
             <div className="wrap">
               <ol className="onboard-steps" aria-label="Onboarding progress">
@@ -356,6 +511,7 @@ export function HubApp() {
                   kind={stage1Contract.kind}
                   defaultName={hub.creator.full_name}
                   onSigned={afterSigned}
+                  agreementHtml={previewMode ? previewPayload?.agreementHtml : undefined}
                 />
               ) : (
                 <p role="status">Preparing your agreement…</p>
@@ -364,7 +520,7 @@ export function HubApp() {
           </section>
         ) : null}
 
-        {hub && onboardingWelcome ? (
+        {hub && onboardingWelcome && previewPhase !== "email" ? (
           <section className="onboard">
             <div className="wrap partner-welcome">
               <ol className="onboard-steps" aria-label="Onboarding progress">
@@ -386,13 +542,13 @@ export function HubApp() {
                 </div>
                 <p className="hub-partner-note">{paidPartnershipLine}</p>
                 <BrandSummary compact />
-                <button type="button" className="btn" onClick={() => { setKitOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Choose your Creator Kit</button>
+                <button type="button" className="btn" onClick={() => { if (previewMode) applyPreviewStep("kit"); else { setKitOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); } }}>Choose your Creator Kit</button>
               </article>
             </div>
           </section>
         ) : null}
 
-        {hub && onboardingPack ? (
+        {hub && onboardingPack && previewPhase !== "email" ? (
           <section className="onboard onboard-kit">
             <div className="wrap">
               <ol className="onboard-steps" aria-label="Onboarding progress">
@@ -474,7 +630,7 @@ export function HubApp() {
           </section>
         ) : null}
 
-        {hub && !onboardingAgreement && !onboardingWelcome && !onboardingPack ? (
+        {hub && previewPhase !== "email" && !onboardingAgreement && !onboardingWelcome && !onboardingPack ? (
           <div className={nextStepFirst ? "hub-stack next-first" : "hub-stack"}>
             <section className="hub-intro">
               <div className="wrap">
@@ -507,6 +663,7 @@ export function HubApp() {
                 sports={hub.creator.sports}
                 deliveredAt={(hub.creator.stage === "s2" ? stage2Order?.delivered_at : stage1Order?.delivered_at) || null}
                 onUploaded={refresh}
+                onPreviewUpload={previewMode ? (upload) => setPreviewUploads((current) => [upload, ...current]) : undefined}
               />
             ) : null}
             {orderPlaced ? (

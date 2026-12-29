@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { creatorPreviewActive, previewUploadId } from "@/lib/hub-guard";
 
 export type SubmittedUpload = {
   id: string;
@@ -13,6 +14,7 @@ export type SubmittedUpload = {
   review_note?: string | null;
   created_at: string;
   scaled_paid_ad?: boolean;
+  localUrl?: string;
 };
 
 type QueueStatus = "queued" | "uploading" | "done" | "failed" | "cancelled";
@@ -190,12 +192,14 @@ export function ContentSubmit({
   sports,
   deliveredAt,
   onUploaded,
+  onPreviewUpload,
 }: {
   stage: string;
   uploads: SubmittedUpload[];
   sports?: string[];
   deliveredAt: string | null;
   onUploaded: () => Promise<void> | void;
+  onPreviewUpload?: (upload: SubmittedUpload) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<Record<string, AbortController>>({});
@@ -319,6 +323,22 @@ export function ContentSubmit({
     abortRef.current[item.key] = controller;
     updateItem(item.key, { status: "uploading", progress: 0, message: "" });
     try {
+      if (creatorPreviewActive()) {
+        const uploadId = previewUploadId();
+        updateItem(item.key, { status: "done", progress: 100, message: "Preview only", uploadId });
+        onPreviewUpload?.({
+          id: uploadId,
+          kind: item.kind,
+          title: item.kind === "video" ? "Product video" : "Product-in-use stills",
+          filename: item.file.name,
+          stage,
+          mime_type: item.mimeType,
+          status: "pending",
+          created_at: new Date().toISOString(),
+          localUrl: item.preview,
+        });
+        return;
+      }
       const started = await withBackoff(
         () =>
           xhrPost(
@@ -524,7 +544,7 @@ export function ContentSubmit({
               {item.mime_type.startsWith("video/") ? (
                 <span className="upload-video">Video</span>
               ) : (
-                <img src={`/api/files/${item.id}?thumb=1`} alt="" loading="lazy" />
+                <img src={item.localUrl || `/api/files/${item.id}?thumb=1`} alt="" loading="lazy" />
               )}
               <span className="upload-status">{item.scaled_paid_ad ? "Scaled Paid Ad · US$200 Bonus Earned" : statusLabel(item.status)}</span>
               {notes[item.id] && !minimumMet ? <span className="upload-note">{notes[item.id]}</span> : null}
@@ -542,9 +562,9 @@ export function ContentSubmit({
           <div className="lightbox-body" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="lightbox-close" onClick={() => setPreview(null)}>Close</button>
             {preview.mime_type.startsWith("video/") ? (
-              <video src={`/api/files/${preview.id}`} controls playsInline />
+              <video src={preview.localUrl || `/api/files/${preview.id}`} controls playsInline />
             ) : (
-              <img src={`/api/files/${preview.id}`} alt={preview.title} />
+              <img src={preview.localUrl || `/api/files/${preview.id}`} alt={preview.title} />
             )}
             <p>{statusLabel(preview.status)}</p>
             {preview.review_note ? <p>{preview.review_note}</p> : null}
