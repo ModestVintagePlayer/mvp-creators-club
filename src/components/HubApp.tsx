@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import type { CatalogProduct } from "@/lib/catalog";
 import { GIFT_CANCELLED, GIFT_DECLINED, giftHubStatus, giftOrderOpen } from "@/lib/gifts";
 import { bagItemKey, bagItemQuantity, bagTotalUsd, formatUsd, parseStage1Bag, STAGE1_BAG_LIMIT_USD, type Stage1BagItem } from "@/lib/creator-bag";
@@ -106,6 +106,8 @@ export function HubApp({ previewStep = null }: { previewStep?: PreviewStep | nul
   const [previewDelivered, setPreviewDelivered] = useState(previewStep === "hub");
   const [previewUploads, setPreviewUploads] = useState<SubmittedUpload[]>([]);
   const previewMode = Boolean(previewStep);
+  const emailFrameRef = useRef<HTMLIFrameElement>(null);
+  const [previewAgreementUrl, setPreviewAgreementUrl] = useState("");
   if (typeof window !== "undefined") setCreatorPreviewActive(previewMode);
 
   function applyPreviewStep(step: PreviewStep) {
@@ -278,6 +280,41 @@ export function HubApp({ previewStep = null }: { previewStep?: PreviewStep | nul
     setSignedName(previewPayload.creator.full_name);
   }, [previewMode, previewPayload, previewPhase, previewSigned, previewDelivered, previewUploads, stage1Bag, payoutMethod, payoutEmail]);
 
+  useEffect(() => {
+    if (!previewPayload?.agreementHtml) {
+      setPreviewAgreementUrl("");
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([previewPayload.agreementHtml], { type: "text/html" }));
+    setPreviewAgreementUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [previewPayload?.agreementHtml]);
+
+  function bindPreviewEmailFrame() {
+    const doc = emailFrameRef.current?.contentDocument;
+    if (!doc || doc.documentElement.dataset.previewBound === "1") return;
+    doc.documentElement.dataset.previewBound = "1";
+    doc.addEventListener("click", (event) => {
+      const target = event.target as Element | null;
+      const link = target?.closest?.("a");
+      if (!link) return;
+      const href = link.getAttribute("href") || "";
+      let url: URL;
+      try {
+        url = new URL(href, window.location.origin);
+      } catch {
+        return;
+      }
+      if (url.pathname.startsWith("/hub")) {
+        event.preventDefault();
+        applyPreviewStep("agreement");
+        return;
+      }
+      event.preventDefault();
+      window.open(url.href, "_blank", "noopener,noreferrer");
+    });
+  }
+
   async function sendLink(event: FormEvent) {
     event.preventDefault();
     if (!email.includes("@")) {
@@ -364,6 +401,7 @@ export function HubApp({ previewStep = null }: { previewStep?: PreviewStep | nul
         if (response.ok && previewMode) {
           setPreviewDelivered(true);
           applyPreviewStep("hub");
+          setNotice("Preview order confirmed. Nothing was saved.");
           return;
         }
         await refresh();
@@ -448,7 +486,7 @@ export function HubApp({ previewStep = null }: { previewStep?: PreviewStep | nul
               <p className="eyebrow">Acceptance email</p>
               <h1>{previewPayload.acceptanceSubject}</h1>
               <p className="onboard-lead">This is the acceptance email a newly approved creator receives. Nothing is sent in preview.</p>
-              <iframe className="preview-email-frame" title="Acceptance email" srcDoc={previewPayload.acceptanceHtml} />
+              <iframe ref={emailFrameRef} className="preview-email-frame" title="Acceptance email" srcDoc={previewPayload.acceptanceHtml} onLoad={bindPreviewEmailFrame} />
               <button type="button" className="btn" onClick={() => applyPreviewStep("agreement")}>Review your agreement</button>
             </div>
           </section>
@@ -937,8 +975,8 @@ export function HubApp({ previewStep = null }: { previewStep?: PreviewStep | nul
                           </div>
                         </div>
                         <p className="mc-foot">
-                          <a className="lnk" href={`/api/agreements/${contract.id}`} target="_blank" rel="noreferrer">View</a>
-                          <a className="lnk faint" href={`/api/agreements/${contract.id}?download=1`}>Download</a>
+                          <a className="lnk" href={previewMode && previewAgreementUrl ? previewAgreementUrl : `/api/agreements/${contract.id}`} target="_blank" rel="noreferrer">View</a>
+                          <a className="lnk faint" href={previewMode && previewAgreementUrl ? previewAgreementUrl : `/api/agreements/${contract.id}?download=1`} download={previewMode ? "preview-agreement.html" : undefined}>Download</a>
                         </p>
                       </div>
                     ))}
