@@ -6,6 +6,7 @@ import { GIFT_CANCELLED, GIFT_DECLINED, giftHubStatus, giftOrderOpen } from "@/l
 import { bagItemKey, bagItemQuantity, bagTotalUsd, formatUsd, parseStage1Bag, STAGE1_BAG_LIMIT_USD, type Stage1BagItem } from "@/lib/creator-bag";
 import { normalizeProvinceCode, regionsForCountry } from "@/lib/shipping";
 import { giftLabel, matchVariant, needsVariantChoice } from "@/lib/variants";
+import { BrandSummary } from "./BrandGuide";
 import { ContentSubmit } from "./ContentSubmit";
 import { CreatorAgreementPanel } from "./CreatorAgreementPanel";
 import { HubInstagramEmbed, HubLookbook } from "./HubLookbook";
@@ -384,6 +385,7 @@ export function HubApp() {
                   {hub.creator.referral_link ? <button type="button" className="copy-inline" onClick={() => copyValue("link", hub.creator.referral_link || "")}>{copied === "link" ? "Copied" : "Copy"}</button> : null}
                 </div>
                 <p className="hub-partner-note">{paidPartnershipLine}</p>
+                <BrandSummary compact />
                 <button type="button" className="btn" onClick={() => { setKitOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Choose your Creator Kit</button>
               </article>
             </div>
@@ -488,6 +490,10 @@ export function HubApp() {
             {notice ? <p className="wrap" role="status">{notice}</p> : null}
             {orderPlaced ? (
               <nav className="hub-jump" aria-label="Hub sections">
+                <a href="#brand" onClick={() => {
+                  const guide = document.getElementById("brand");
+                  if (guide instanceof HTMLDetailsElement) guide.open = true;
+                }}>Brand</a>
                 <a href="#content">Content</a>
                 <a href="#earnings">Earnings</a>
                 <a href="#order">Order</a>

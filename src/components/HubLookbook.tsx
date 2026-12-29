@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { BRAND } from "@/lib/brand";
+import { BrandGuide } from "./BrandGuide";
 
 export type LookbookItem = {
   src: string;
@@ -93,7 +95,8 @@ export function HubLookbook() {
           <div>
             <p className="eyebrow">Content Style &amp; Inspiration</p>
             <h2 id="lookbookTitle">The MVP <em>look.</em></h2>
-            <p>Reference these frames before you shoot and upload. Real sport, real leather, and room for the product to be seen.</p>
+            <p>{BRAND.intro}</p>
+            <BrandGuide />
           </div>
           <a className="btn outline" href="https://www.instagram.com/modestvintageplayer/" target="_blank" rel="noreferrer">
             See latest on @modestvintageplayer →
