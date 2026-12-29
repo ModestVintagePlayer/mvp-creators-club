@@ -6,6 +6,7 @@ import {
   verifyShopifyHmac,
   webhookSecretConfigured,
 } from "@/lib/affiliate";
+import { markGiftOrderCancelledFromShopify } from "@/lib/program";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,9 @@ export async function POST(request: Request) {
   try {
     if (topic === "refunds/create") {
       await ingestRefundPayload(payload);
+    } else if (topic === "orders/cancelled") {
+      await markGiftOrderCancelledFromShopify(payload);
+      await ingestRestOrder(payload);
     } else if (topic.startsWith("orders/") || payload.id || payload.admin_graphql_api_id) {
       await ingestRestOrder(payload);
     }

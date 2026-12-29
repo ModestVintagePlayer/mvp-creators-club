@@ -35,7 +35,7 @@ export function Stage1BagSummary({
     <div className="bag-summary" role="status">
       <div className="bag-summary-top">
         <div>
-          <p className="bag-summary-k">Stage 1 Creator Bag</p>
+          <p className="bag-summary-k">Stage 1 Creator Pack</p>
           <p className="bag-summary-v">{bagSummary(items)}</p>
         </div>
       </div>
@@ -106,13 +106,12 @@ export function Stage1OrderSummary({
       ) : (
         <p className="bag-summary-empty">Your Creator Pack is empty.</p>
       )}
-      <p className="order-meter">{bagSummary(items)}</p>
-      <p className="order-remain">${formatUsd(remaining)} remaining of the US$250 RRP allowance</p>
+      <p className="order-meter">{count} {count === 1 ? "item" : "items"} · ${formatUsd(total)} / $250 USD RRP</p>
+      {remaining === 0 ? <p className="order-remain">US$250 RRP limit reached</p> : <p className="order-remain">${formatUsd(remaining)} remaining of the US$250 RRP allowance</p>}
       <div className="order-total">
         <span>Order Total</span>
         <strong>$0.00</strong>
       </div>
-      <p className="order-vip">MVP VIP Creator Pack · {count} {count === 1 ? "item" : "items"}</p>
     </aside>
   );
 }
@@ -249,7 +248,9 @@ export function Stage1BagPicker({
             const needsChoice = needsVariantChoice(product);
             const variantReady = !needsChoice || Boolean(matchVariant(product, selection)?.available);
             const block = stage1AddBlockReason(product, items, products, country);
-            const disabledReason = bagBlockLabel(block) || (needsChoice && !variantReady ? "Choose options" : null);
+            const limitReached = block === "Would exceed $250 USD RRP";
+            const disabledReason = needsChoice && !variantReady ? "Choose options" : block && !limitReached ? bagBlockLabel(block) : null;
+            const addBlocked = Boolean(disabledReason) || limitReached;
             const rrp = productRrpUsd(product, matchVariant(product, selection)?.id);
             return (
               <article className={`bag-card${quantity > 0 ? " is-sel" : ""}${disabledReason && quantity === 0 ? " is-blocked" : ""}`} key={product.id}>
@@ -269,24 +270,25 @@ export function Stage1BagPicker({
                   ) : null}
                 </div>
                 {quantity > 0 ? (
-                  <div className="bag-card-qty">
+                  <div className="bag-qty-stepper" role="group" aria-label={`${product.title} quantity`}>
                     <button
                       type="button"
-                      className="bag-card-add"
+                      aria-label={`Remove one ${product.title}`}
                       onClick={() => {
                         const current = items.find((item) => item.productId === product.id);
                         if (current) removeItem(bagItemKey(current));
                       }}
                     >
-                      ✓ In Bag · Remove
+                      −
                     </button>
-                    <button type="button" className="bag-card-add bag-card-add-more" disabled={Boolean(disabledReason)} onClick={() => addItem(product)}>
-                      {disabledReason || "Add another"}
+                    <span>{quantity}</span>
+                    <button type="button" aria-label={`Add another ${product.title}`} disabled={addBlocked} onClick={() => addItem(product)}>
+                      +
                     </button>
                   </div>
                 ) : (
-                  <button type="button" className="bag-card-add" disabled={Boolean(disabledReason)} onClick={() => addItem(product)}>
-                    {disabledReason || "Add to Bag"}
+                  <button type="button" className="bag-card-add" disabled={addBlocked} onClick={() => addItem(product)}>
+                    {disabledReason || "Add"}
                   </button>
                 )}
               </article>

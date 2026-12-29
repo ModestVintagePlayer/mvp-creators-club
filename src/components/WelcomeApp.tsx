@@ -92,7 +92,7 @@ export function WelcomeApp() {
       return;
     }
     if (bagItems.length === 0) {
-      setError("Please add at least one Stage 1 Creator Bag item.");
+      setError("Please add at least one Stage 1 Creator Pack item.");
       return;
     }
     if (bagItems.some((item) => {

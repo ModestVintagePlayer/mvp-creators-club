@@ -309,3 +309,6 @@ footer .sample{display:block;margin-top:8px;letter-spacing:.12em;text-transform:
   .mlist .mrow:last-child{border-bottom:0}
   footer{font-size:10px;letter-spacing:.12em;margin-top:44px}
 }
+.import-applicant{display:grid;gap:10px;margin:0 0 24px;padding:18px;border:1px solid var(--line);background:var(--white)}
+.import-applicant input,.import-applicant select,.import-applicant textarea{min-height:44px;padding:8px 12px;border:1px solid var(--line2);font:inherit}
+.import-applicant textarea{min-height:88px}

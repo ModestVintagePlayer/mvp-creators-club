@@ -1,11 +1,22 @@
-import { readFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { Readable } from "node:stream";
 import { currentAdmin, currentCreator } from "@/lib/auth";
 import { uploadFilePath } from "@/lib/data-dir";
 import { sqlOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+function parseRange(header: string | null, size: number): { start: number; end: number } | null {
+  if (!header || !header.startsWith("bytes=")) return null;
+  const [startRaw, endRaw] = header.slice(6).split("-");
+  const start = startRaw ? Number(startRaw) : 0;
+  const end = endRaw ? Number(endRaw) : size - 1;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || start >= size) return null;
+  return { start, end: Math.min(end, size - 1) };
+}
+
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   if (!/^up_[a-z0-9]+$/i.test(id) && !/^up_/.test(id)) {
     return new Response("Not found", { status: 404 });
@@ -17,31 +28,44 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     storage: string;
     asset_path: string | null;
     bytes: Buffer | Uint8Array | null;
-  }>("select creator_id, mime_type, filename, storage, asset_path, bytes from content_uploads where id = $1", [id]);
+    byte_size: number;
+  }>("select creator_id, mime_type, filename, storage, asset_path, bytes, byte_size from content_uploads where id = $1", [id]);
   if (!row) return new Response("Not found", { status: 404 });
 
   const admin = await currentAdmin();
   const creator = await currentCreator();
   if (!admin && creator?.id !== row.creator_id) return new Response("Not found", { status: 404 });
 
-  let body: Uint8Array | null = null;
-  if (row.bytes) {
-    body = Buffer.isBuffer(row.bytes) ? new Uint8Array(row.bytes) : new Uint8Array(row.bytes);
-  } else if (row.storage === "disk") {
-    try {
-      const file = await readFile(row.asset_path || uploadFilePath(id));
-      body = new Uint8Array(file);
-    } catch {
-      body = null;
-    }
-  }
-  if (!body) return new Response("Not found", { status: 404 });
+  const headers = {
+    "content-type": row.mime_type,
+    "content-disposition": `inline; filename="${row.filename.replace(/"/g, "")}"`,
+    "cache-control": "private, no-store",
+    "accept-ranges": "bytes",
+  };
 
-  return new Response(body, {
-    headers: {
-      "content-type": row.mime_type,
-      "content-disposition": `inline; filename="${row.filename.replace(/"/g, "")}"`,
-      "cache-control": "private, no-store",
-    },
-  });
+  if (row.storage === "disk") {
+    const filePath = row.asset_path || uploadFilePath(id);
+    const info = await stat(filePath).catch(() => null);
+    if (!info) return new Response("Not found", { status: 404 });
+    const range = parseRange(request.headers.get("range"), info.size);
+    if (range) {
+      const stream = createReadStream(filePath, { start: range.start, end: range.end });
+      return new Response(Readable.toWeb(stream) as ReadableStream, {
+        status: 206,
+        headers: {
+          ...headers,
+          "content-range": `bytes ${range.start}-${range.end}/${info.size}`,
+          "content-length": String(range.end - range.start + 1),
+        },
+      });
+    }
+    const stream = createReadStream(filePath);
+    return new Response(Readable.toWeb(stream) as ReadableStream, {
+      headers: { ...headers, "content-length": String(info.size) },
+    });
+  }
+
+  if (!row.bytes) return new Response("Not found", { status: 404 });
+  const body = Buffer.isBuffer(row.bytes) ? new Uint8Array(row.bytes) : new Uint8Array(row.bytes);
+  return new Response(body, { headers: { ...headers, "content-length": String(body.byteLength) } });
 }

@@ -1,4 +1,5 @@
-import { currentAdmin } from "@/lib/auth";
+import { adminAuthorized } from "@/lib/auth";
+import { parseApplicationBody, saveApplication } from "@/lib/applications";
 import { sql } from "@/lib/db";
 import { assertSameOrigin, bad, cleanText, json, publicOrigin } from "@/lib/http";
 import { saveInstagramEmbedUrl } from "@/lib/instagram-embed";
@@ -10,12 +11,14 @@ import { syncShopifyOrders } from "@/lib/affiliate";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const blocked = assertSameOrigin(request);
-  if (blocked) return blocked;
-  if (!(await currentAdmin())) return bad("Admin sign-in required.", 401);
-
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const action = cleanText(body?.action, 40);
+  const keyAuth = Boolean(request.headers.get("authorization") || request.headers.get("x-admin-key"));
+  if (!keyAuth) {
+    const blocked = assertSameOrigin(request);
+    if (blocked) return blocked;
+  }
+  if (!(await adminAuthorized(request))) return bad("Admin sign-in required.", 401);
   const id = cleanText(body?.id, 80);
   const origin = publicOrigin(request);
 
@@ -55,6 +58,12 @@ export async function POST(request: Request) {
       await markCollabsInvited(id, body?.invited !== false, cleanText(body?.code, 80));
     } else if (action === "update_discount_code") {
       await ensureCreatorDiscount(id, cleanText(body?.code, 20));
+    } else if (action === "import_applicant") {
+      const parsed = parseApplicationBody({ ...body, termsAccepted: body?.termsAccepted !== false });
+      if ("error" in parsed) return bad(parsed.error);
+      const saved = await saveApplication(parsed, { sendEmails: false });
+      if ("error" in saved) return bad(saved.error);
+      return json({ ok: true, id: saved.id });
     } else if (action === "sync_orders") {
       const result = await syncShopifyOrders();
       return json({ ok: true, ...result });

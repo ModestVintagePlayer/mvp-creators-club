@@ -13,7 +13,7 @@ const SERIF = "'Cormorant Garamond',Georgia,'Times New Roman',serif";
 const SANS = "Jost,'Helvetica Neue',Arial,sans-serif";
 
 const STAGE1_TERMS =
-  "Stage 1: the Creator Bag may include any mix of eligible items totalling US$250 RRP or under. Within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
+  "Stage 1: the Creator Pack may include any mix of eligible items totalling US$250 RRP or under. Within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
 const STAGE2_TERMS =
   "Stage 2 Larger-Value Gift Unlock: Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags & Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program. Within 45 days of delivery, upload 5 unique images, publish 1 tagged social post, and upload 1 clean video of at least 30 seconds.";
 const FILE_TERMS = "Files must be clean, with no baked-in text or copyrighted music overlays.";
@@ -185,10 +185,10 @@ export function applicationApprovedEmail(
   const piece = pieceSentence(product, sports);
   const pieceHtml = piece
     ? `<p style="margin:0 0 14px;">Your place in the MVP Creators Club is confirmed. Your Stage 1 piece is ${escapeHtml(piece)}. Open your Creator Hub to e-sign the Stage 1 agreement, confirm shipping, and follow the gift.</p>`
-    : `<p style="margin:0 0 14px;">Your application to the MVP Creators Club has been approved. Open your Creator Hub to e-sign the Stage 1 agreement, confirm shipping, and follow your gifted piece.</p>`;
+    : `<p style="margin:0 0 14px;">Your application to the MVP Creators Club has been approved. Choose your Creator Pack in the Creator Hub, then e-sign the Stage 1 agreement, confirm shipping, and follow your gifted piece.</p>`;
   const pieceText = piece
     ? `Your place in the MVP Creators Club is confirmed. Your Stage 1 piece is ${piece}. Open your Creator Hub to e-sign the Stage 1 agreement, confirm shipping, and follow the gift.`
-    : "Your application to the MVP Creators Club has been approved. Open your Creator Hub to e-sign the Stage 1 agreement, confirm shipping, and follow your gifted piece.";
+    : "Your application to the MVP Creators Club has been approved. Choose your Creator Pack in the Creator Hub, then e-sign the Stage 1 agreement, confirm shipping, and follow your gifted piece.";
   const codeHtml = discountCode
     ? `<p style="margin:0 0 14px;">Your follower code is <strong>${escapeHtml(discountCode)}</strong> for 10% off. Share your branded link: <a href="${escapeHtml(referralUrl || "")}" style="color:${GREEN};">${escapeHtml(referralUrl || "")}</a>. You earn 15% commission on qualifying orders, held for 30 days, then paid monthly from your Creator Hub.</p>`
     : "";
@@ -357,6 +357,29 @@ export function giftOrderPendingEmail(input: {
   youtube?: string | null;
 }) {
   return giftOrderPlacedEmail({ ...input, orderRef: "pending" });
+}
+
+export function giftOrderFailedEmail(input: {
+  name: string;
+  email: string;
+  stage: string;
+  product: string;
+  error: string;
+  reviewUrl: string;
+}) {
+  return {
+    subject: `VIP gift order failed · ${input.name}`,
+    html: wrap(
+      "VIP gift order failed",
+      `<p style="margin:0 0 14px;">${escapeHtml(input.name)} (${escapeHtml(input.email)}) could not complete a ${escapeHtml(input.stage)} gift order.</p>
+       <p style="margin:0 0 14px;">Piece: ${escapeHtml(input.product)}</p>
+       <p style="margin:0 0 14px;">Error: ${escapeHtml(input.error)}</p>
+       <p style="margin:0 0 14px;">The creator was not shown a confirmed order. If a Shopify draft exists, a retry reuses that same draft.</p>
+       ${cta(input.reviewUrl, "Open Admin")}`,
+      input.reviewUrl,
+    ),
+    text: `${input.name} (${input.email}) could not complete a ${input.stage} gift order.\nPiece: ${input.product}\nError: ${input.error}\n${input.reviewUrl}`,
+  };
 }
 
 export function giftOrderPlacedEmail(input: {

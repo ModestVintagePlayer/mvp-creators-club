@@ -14,7 +14,7 @@ import {
 } from "./mail-templates";
 import { sportLabelList } from "./catalog";
 import { bagFromLegacy, bagLabel, parseStage1Bag } from "./creator-bag";
-import { createGiftDraftOrder, loadCatalog, resolveProduct } from "./shopify";
+import { createGiftDraftOrder, GiftOrderIncompleteError, loadCatalog, resolveProduct } from "./shopify";
 import { giftLabel } from "./variants";
 import { ensureCreatorDiscount, referralLink } from "./discounts";
 
@@ -36,7 +36,9 @@ export async function createContract(creator: CreatorRow, kind: AgreementKind, e
     sports: sportLabelList(creator.sports || []),
     productTitle:
       extra?.productTitle ??
-      (kind === "stage2" ? creator.stage2_product_title : giftLabel(creator.stage1_product_title, creator.stage1_variant_title)),
+      (kind === "stage2"
+        ? creator.stage2_product_title
+        : giftLabel(creator.stage1_product_title || "Choose your Creator Pack in the Creator Hub", creator.stage1_variant_title)),
     durationMonths: extra?.months,
     retainerTerms: extra?.terms,
   });
@@ -61,7 +63,7 @@ export async function approveCreator(creatorId: string, origin: string): Promise
     withCode.full_name,
     hubUrl,
     sportLabelList(withCode.sports || []),
-    giftLabel(withCode.stage1_product_title || "", withCode.stage1_variant_title),
+    withCode.stage1_product_title ? giftLabel(withCode.stage1_product_title, withCode.stage1_variant_title) : null,
     withCode.discount_code,
     withCode.discount_code ? referralLink(withCode.discount_code) : null,
   );
@@ -134,6 +136,7 @@ type GiftOrderRow = {
   shopify_variant_id: string | null;
   shopify_draft_id: string | null;
   shopify_order_ref: string | null;
+  shopify_order_id: string | null;
   status: string;
   shipping_address: string | null;
   variant_title: string | null;
@@ -147,15 +150,16 @@ export async function approveGiftOrder(orderId: string): Promise<void> {
     throw new Error("This gift order is already approved.");
   }
   if (order.status === GIFT_DECLINED) throw new Error("This gift order was declined.");
+  if (order.status === "cancelled") throw new Error("This gift order was cancelled.");
   if (order.status !== GIFT_PENDING && order.status !== GIFT_HELD && order.status !== GIFT_APPROVING) {
     throw new Error("This gift order is not awaiting approval.");
   }
 
   const claimed = await sqlOne<{ id: string }>(
     `update gift_orders set status = $2
-     where id = $1 and status in ($3, $4) and shopify_draft_id is null and shopify_order_ref is null
+     where id = $1 and status in ($3, $4, $5) and shopify_order_ref is null
      returning id`,
-    [orderId, GIFT_APPROVING, GIFT_PENDING, GIFT_HELD],
+    [orderId, GIFT_APPROVING, GIFT_PENDING, GIFT_HELD, GIFT_APPROVING],
   );
   if (!claimed) throw new Error("This gift order is already being approved. Place it on hold, then approve again if the previous attempt did not finish.");
 
@@ -197,27 +201,55 @@ export async function approveGiftOrder(orderId: string): Promise<void> {
     const shopify = await createGiftDraftOrder({
       email: creator.email,
       name: creator.full_name,
-      address: order.shipping_address || creator.address_line,
+      address: order.shipping_address || creator.address_line || "",
       country: creator.country,
       product: product || lineItems![0].product,
       variantId: order.shopify_variant_id,
       lineItems,
       stage: order.stage === "s2" ? "s2" : "s1",
+      handle: creator.handle || creator.instagram,
+      existingDraftId: order.shopify_draft_id,
       note: `MVP Creators Club ${order.stage === "s2" ? "Stage 2" : "Stage 1"} gift for ${creator.full_name}${
         order.stage === "s1" && bag.length > 0 ? ` · ${bagLabel(bag)}` : order.variant_title ? ` · ${order.variant_title}` : ""
       }`,
       adminApproved: true,
     });
+    if (shopify.mode === "shopify" && !shopify.orderId) {
+      throw new Error("The Shopify gift order is still a draft and was not confirmed.");
+    }
     await sql(
       `update gift_orders
-       set status = $2, shopify_draft_id = $3, shopify_order_ref = $4, mode = $5
+       set status = $2, shopify_draft_id = $3, shopify_order_ref = $4, shopify_order_id = $5, mode = $6
        where id = $1`,
-      [orderId, GIFT_PLACED, shopify.draftId, shopify.ref, shopify.mode],
+      [orderId, GIFT_PLACED, shopify.draftId, shopify.ref, shopify.orderId, shopify.mode],
     );
   } catch (error) {
-    await sql("update gift_orders set status = $2 where id = $1 and status = $3", [orderId, GIFT_PENDING, GIFT_APPROVING]);
+    if (error instanceof GiftOrderIncompleteError && error.draftId) {
+      await sql("update gift_orders set status = $2, shopify_draft_id = $3 where id = $1", [orderId, GIFT_APPROVING, error.draftId]);
+    } else {
+      await sql("update gift_orders set status = $2 where id = $1 and status = $3", [orderId, GIFT_PENDING, GIFT_APPROVING]);
+    }
     throw error;
   }
+}
+
+export async function markGiftOrderCancelledFromShopify(payload: Record<string, unknown>): Promise<void> {
+  const gid = typeof payload.admin_graphql_api_id === "string" ? payload.admin_graphql_api_id : "";
+  const numeric = payload.id != null ? String(payload.id) : "";
+  const name = typeof payload.name === "string" ? payload.name : "";
+  const order = await sqlOne<{ id: string }>(
+    `select id from gift_orders
+     where (shopify_order_id is not null and (shopify_order_id = $1 or shopify_order_id = $2))
+        or (shopify_order_ref is not null and shopify_order_ref = $3)
+     limit 1`,
+    [gid || `gid://shopify/Order/${numeric}`, numeric ? `gid://shopify/Order/${numeric}` : gid, name],
+  );
+  if (!order) return;
+  await sql(
+    `update gift_orders set status = 'cancelled'
+     where id = $1 and status in ('placed', 'shipped', 'approving')`,
+    [order.id],
+  );
 }
 
 export async function holdGiftOrder(orderId: string): Promise<void> {
