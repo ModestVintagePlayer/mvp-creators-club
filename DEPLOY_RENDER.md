@@ -16,8 +16,8 @@ The persistent disk keeps the local database and creator uploads across redeploy
 
 | Name | Purpose |
 | --- | --- |
-| `ADMIN_ACCESS_KEY` | Fallback admin key for `/admin`. Required in production. The app never generates or returns a key. |
-| `ADMIN_EMAILS` | Comma-separated admin emails. Default `josh@themvp.co.nz,info@themvp.co.nz`. |
+| `ADMIN_ACCESS_KEY` | Admin key for maintenance scripts that call `/api/admin/login`. Required in production. The app never generates or returns a key, and the `/admin` screen does not show a key field. |
+| Admin sign-in | Fixed to `josh@themvp.co.nz` and `info@themvp.co.nz` only. `ADMIN_EMAILS` is ignored. Other addresses, including plus-aliases, cannot open `/admin` as admin. |
 | `PUBLIC_BASE_URL` | Public origin used in emailed links. Set to `https://creators.modestvintageplayer.com`. |
 | `DATA_DIR` | Persistent data root. Use `/var/data` on Render. Defaults to `./data` in local development. |
 | `SHOPIFY_STORE_DOMAIN` | Store domain, for example `modest-vintage-player.myshopify.com`. |

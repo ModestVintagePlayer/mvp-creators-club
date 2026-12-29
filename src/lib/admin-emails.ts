@@ -1,14 +1,7 @@
-import { isEmail } from "./http";
-
-const DEFAULT_ADMIN_EMAILS = "josh@themvp.co.nz,info@themvp.co.nz";
+const ADMIN_EMAILS = ["josh@themvp.co.nz", "info@themvp.co.nz"] as const;
 
 export function adminEmails(): string[] {
-  const raw = process.env.ADMIN_EMAILS?.trim() || DEFAULT_ADMIN_EMAILS;
-  const emails = raw
-    .split(",")
-    .map((value) => value.trim().toLowerCase())
-    .filter((value) => isEmail(value));
-  return [...new Set(emails)];
+  return [...ADMIN_EMAILS];
 }
 
 export function isAdminEmail(email: string | null | undefined): boolean {

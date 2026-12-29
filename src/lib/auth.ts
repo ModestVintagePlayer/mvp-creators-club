@@ -130,7 +130,7 @@ export async function destroySession(kind: "creator" | "admin"): Promise<void> {
 
 export async function issueMagicLink(creatorId: string): Promise<string> {
   const token = randomToken();
-  const expires = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+  const expires = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
   await sql(
     "insert into magic_links (id, creator_id, token_hash, expires_at) values ($1, $2, $3, $4)",
     [newId("mag"), creatorId, sha256(token), expires],
@@ -141,15 +141,10 @@ export async function issueMagicLink(creatorId: string): Promise<string> {
 export async function consumeMagicLink(token: string): Promise<CreatorRow | null> {
   const row = await sqlOne<{ id: string; creator_id: string }>(
     `select id, creator_id from magic_links
-     where token_hash = $1 and used_at is null and expires_at > now()`,
+     where token_hash = $1 and expires_at > now()`,
     [sha256(token)],
   );
   if (!row) return null;
-  const claimed = await sqlOne<{ id: string }>(
-    "update magic_links set used_at = now() where id = $1 and used_at is null returning id",
-    [row.id],
-  );
-  if (!claimed) return null;
   const creator = await sqlOne<CreatorRow>("select * from creators where id = $1", [row.creator_id]);
   if (!creator || creator.stage === "pending" || creator.stage === "declined" || isAdminEmail(creator.email)) return null;
   return creator;

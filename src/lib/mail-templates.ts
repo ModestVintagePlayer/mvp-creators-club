@@ -311,11 +311,11 @@ export function magicLinkEmail(name: string, hubUrl: string) {
     html: wrap(
       "Your private sign-in link",
       `<p style="margin:0 0 14px;">Dear ${escapeHtml(name)},</p>
-       <p style="margin:0 0 14px;">Use this private link to open your Creator Hub. It expires in 30 minutes.</p>
+       <p style="margin:0 0 14px;">Use this private link to open your Creator Hub. It stays usable for 2 days and can be opened more than once during that time.</p>
        ${cta(hubUrl, "Sign in to the Creator Hub")}`,
       hubUrl,
     ),
-    text: `Dear ${name},\n\nUse this private link to open your Creator Hub. It expires in 30 minutes.\n${hubUrl}`,
+    text: `Dear ${name},\n\nUse this private link to open your Creator Hub. It stays usable for 2 days and can be opened more than once during that time.\n${hubUrl}`,
   };
 }
 
