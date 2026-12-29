@@ -19,10 +19,20 @@ type BatchPayload = {
   notes: Record<string, string>;
   origin: string;
   generation: string;
+  attempts: number;
 };
 
-const timers = new Map<string, ReturnType<typeof setTimeout>>();
-let recovered = false;
+type MailRuntime = {
+  timers: Map<string, ReturnType<typeof setTimeout>>;
+  queues: Map<string, Promise<void>>;
+  recovered: boolean;
+};
+
+const runtime: MailRuntime = ((globalThis as typeof globalThis & { __mvpMailRuntime?: MailRuntime }).__mvpMailRuntime ??= {
+  timers: new Map(),
+  queues: new Map(),
+  recovered: false,
+});
 
 export function mailBatchMs(): number {
   const raw = Number(process.env.EMAIL_BATCH_MS);
@@ -33,8 +43,30 @@ function batchKey(type: BatchType, creatorId: string): string {
   return `mail_batch:${type}:${creatorId}`;
 }
 
+function nextBatchKey(type: BatchType, creatorId: string): string {
+  return `mail_batch_next:${type}:${creatorId}`;
+}
+
 function sentKey(generation: string): string {
   return `mail_sent:${generation}`;
+}
+
+async function withCreatorLock<T>(creatorId: string, task: () => Promise<T>): Promise<T> {
+  const previous = runtime.queues.get(creatorId) || Promise.resolve();
+  let release: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  runtime.queues.set(
+    creatorId,
+    previous.then(() => current).catch(() => undefined),
+  );
+  await previous.catch(() => undefined);
+  try {
+    return await task();
+  } finally {
+    release();
+  }
 }
 
 export async function scheduleCreatorMailBatch(input: {
@@ -45,49 +77,48 @@ export async function scheduleCreatorMailBatch(input: {
   origin: string;
 }): Promise<void> {
   await recoverMailBatches().catch(() => undefined);
-  const key = batchKey(input.type, input.creatorId);
-  const existing = await sqlOne<{ value: string }>("select value from app_kv where key = $1", [key]);
-  const previous = parseBatch(existing?.value);
-  const uploadIds = Array.from(new Set([...(previous?.uploadIds || []), input.uploadId]));
-  const notes = { ...(previous?.notes || {}) };
-  if (input.note?.trim()) notes[input.uploadId] = input.note.trim();
-  const payload: BatchPayload = {
-    type: input.type,
-    creatorId: input.creatorId,
-    uploadIds,
-    notes,
-    origin: input.origin,
-    generation: previous?.generation || `gen_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
-  };
-  await sql(
-    `insert into app_kv (key, value, updated_at) values ($1, $2, now())
-     on conflict (key) do update set value = excluded.value, updated_at = now()`,
-    [key, JSON.stringify(payload)],
-  );
-  armTimer(key, mailBatchMs());
+  await withCreatorLock(input.creatorId, async () => {
+    const key = batchKey(input.type, input.creatorId);
+    const existing = await sqlOne<{ value: string }>("select value from app_kv where key = $1", [key]);
+    const targetKey = existing?.value.startsWith("sending:") ? nextBatchKey(input.type, input.creatorId) : key;
+    const previousRow = targetKey === key ? existing : await sqlOne<{ value: string }>("select value from app_kv where key = $1", [targetKey]);
+    const previous = parseBatch(previousRow?.value);
+    const uploadIds = Array.from(new Set([...(previous?.uploadIds || []), input.uploadId]));
+    const notes = { ...(previous?.notes || {}) };
+    if (input.note?.trim()) notes[input.uploadId] = input.note.trim();
+    const payload: BatchPayload = {
+      type: input.type,
+      creatorId: input.creatorId,
+      uploadIds,
+      notes,
+      origin: input.origin,
+      generation: previous?.generation || `gen_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      attempts: previous?.attempts || 0,
+    };
+    await sql(
+      `insert into app_kv (key, value, updated_at) values ($1, $2, now())
+       on conflict (key) do update set value = excluded.value, updated_at = now()`,
+      [targetKey, JSON.stringify(payload)],
+    );
+    if (targetKey === key) armTimer(key, mailBatchMs());
+  });
 }
 
 function parseBatch(value: string | undefined): BatchPayload | null {
-  if (!value || value.startsWith("sending:")) {
-    const raw = value?.startsWith("sending:") ? value.slice("sending:".length) : value;
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as BatchPayload;
-    } catch {
-      return null;
-    }
-  }
+  if (!value) return null;
+  const raw = value.startsWith("sending:") ? value.slice("sending:".length) : value;
   try {
-    return JSON.parse(value) as BatchPayload;
+    const parsed = JSON.parse(raw) as BatchPayload;
+    return { ...parsed, attempts: parsed.attempts || 0 };
   } catch {
     return null;
   }
 }
 
 function armTimer(key: string, delay: number) {
-  const current = timers.get(key);
+  const current = runtime.timers.get(key);
   if (current) clearTimeout(current);
-  timers.set(
+  runtime.timers.set(
     key,
     setTimeout(() => {
       void flushBatch(key).catch(() => undefined);
@@ -96,40 +127,48 @@ function armTimer(key: string, delay: number) {
 }
 
 export async function recoverMailBatches(): Promise<void> {
-  if (recovered) return;
+  if (runtime.recovered) return;
   const rows = await sql<{ key: string; value: string; updated_at: string }>(
-    "select key, value, updated_at from app_kv where key like 'mail_batch:%'",
+    "select key, value, updated_at from app_kv where key like 'mail_batch:%' or key like 'mail_batch_next:%'",
   );
-  recovered = true;
+  runtime.recovered = true;
   const quiet = mailBatchMs();
   for (const row of rows) {
+    if (row.key.startsWith("mail_batch_next:")) continue;
     const age = Date.now() - new Date(row.updated_at).getTime();
-    armTimer(row.key, Math.max(0, quiet - age));
+    armTimer(row.key, row.value.startsWith("sending:") ? 0 : Math.max(0, quiet - age));
   }
 }
 
 async function flushBatch(key: string): Promise<void> {
   const row = await sqlOne<{ value: string; updated_at: string }>("select value, updated_at from app_kv where key = $1", [key]);
-  if (!row) return;
+  if (!row) {
+    await promoteNextBatch(key);
+    return;
+  }
   const quiet = mailBatchMs();
   const age = Date.now() - new Date(row.updated_at).getTime();
-  if (age < quiet - 25) {
+  if (!row.value.startsWith("sending:") && age < quiet - 25) {
     armTimer(key, quiet - age);
     return;
   }
-  const claimed = await sqlOne<{ value: string }>(
-    `update app_kv set value = $3, updated_at = updated_at
-     where key = $1 and updated_at = $2 and value not like 'sending:%'
-     returning value`,
-    [key, row.updated_at, `sending:${row.value}`],
-  );
-  const payload = parseBatch(claimed?.value || (row.value.startsWith("sending:") ? row.value : ""));
+
+  const claimedValue = row.value.startsWith("sending:") ? row.value : `sending:${row.value}`;
+  const claimed = row.value.startsWith("sending:")
+    ? row
+    : await sqlOne<{ value: string }>(
+        `update app_kv set value = $3
+         where key = $1 and value = $2
+         returning value`,
+        [key, row.value, claimedValue],
+      );
+  const payload = parseBatch(claimed?.value || "");
   if (!payload) return;
-  if (!claimed && !row.value.startsWith("sending:")) return;
 
   const already = await sqlOne<{ key: string }>("select key from app_kv where key = $1", [sentKey(payload.generation)]);
   if (already) {
-    await sql("delete from app_kv where key = $1", [key]);
+    await sql("delete from app_kv where key = $1 and value = $2", [key, claimedValue]);
+    await promoteNextBatch(key);
     return;
   }
 
@@ -140,11 +179,34 @@ async function flushBatch(key: string): Promise<void> {
        on conflict (key) do nothing`,
       [sentKey(payload.generation)],
     );
-    await sql("delete from app_kv where key = $1", [key]);
+    await sql("delete from app_kv where key = $1 and value = $2", [key, claimedValue]);
+    await promoteNextBatch(key);
   } catch {
-    await sql("update app_kv set value = $2, updated_at = now() where key = $1", [key, JSON.stringify(payload)]).catch(() => undefined);
+    const attempts = (payload.attempts || 0) + 1;
+    if (attempts >= 3) {
+      await sql("delete from app_kv where key = $1 and value = $2", [key, claimedValue]).catch(() => undefined);
+      await promoteNextBatch(key);
+      return;
+    }
+    const retry = JSON.stringify({ ...payload, attempts });
+    await sql("update app_kv set value = $3, updated_at = now() where key = $1 and value = $2", [key, claimedValue, retry]).catch(() => undefined);
     armTimer(key, quiet);
   }
+}
+
+async function promoteNextBatch(key: string): Promise<void> {
+  const nextKey = key.replace("mail_batch:", "mail_batch_next:");
+  const next = await sqlOne<{ value: string }>("select value from app_kv where key = $1", [nextKey]);
+  if (!next) return;
+  const main = await sqlOne<{ key: string }>("select key from app_kv where key = $1", [key]);
+  if (main) return;
+  await sql(
+    `insert into app_kv (key, value, updated_at) values ($1, $2, now())
+     on conflict (key) do nothing`,
+    [key, next.value],
+  );
+  await sql("delete from app_kv where key = $1 and value = $2", [nextKey, next.value]);
+  armTimer(key, mailBatchMs());
 }
 
 async function sendBatch(payload: BatchPayload): Promise<void> {
@@ -174,6 +236,7 @@ async function sendBatch(payload: BatchPayload): Promise<void> {
       videos: received.filter((item) => item.kind === "video").length,
       photoTotal: totals.photos,
       videoTotal: totals.videos,
+      stage: creator.stage,
       origin: payload.origin,
     });
     await sendCreatorMail("content_received", creator.id, creator.email, mail);
@@ -238,26 +301,39 @@ export async function sendKitDeliveredEmail(orderId: string, origin: string): Pr
 }
 
 export async function sendCashBonusEmail(uploadId: string, origin: string): Promise<void> {
+  const claimKey = `bonus_mail:${uploadId}`;
   const claimed = await sqlOne<{ key: string }>(
     `insert into app_kv (key, value, updated_at) values ($1, '1', now())
      on conflict (key) do nothing
      returning key`,
-    [`bonus_mail:${uploadId}`],
+    [claimKey],
   );
   if (!claimed) return;
-  const upload = await sqlOne<{ creator_id: string }>("select creator_id from content_uploads where id = $1", [uploadId]);
-  if (!upload) return;
-  const creator = await sqlOne<{ id: string; email: string; full_name: string; payout_method: string | null; payout_email: string | null }>(
-    "select id, email, full_name, payout_method, payout_email from creators where id = $1",
-    [upload.creator_id],
-  );
-  if (!creator) return;
-  const mail = cashBonusEmail({
-    name: creator.full_name,
-    hasPayoutMethod: Boolean(creator.payout_method && creator.payout_email),
-    origin,
-  });
-  await sendAndLog({ template: "cash_bonus", to: creator.email, creatorId: creator.id, ...mail });
+  try {
+    const upload = await sqlOne<{ creator_id: string }>("select creator_id from content_uploads where id = $1", [uploadId]);
+    if (!upload) {
+      await sql("delete from app_kv where key = $1", [claimKey]);
+      return;
+    }
+    const creator = await sqlOne<{ id: string; email: string; full_name: string; payout_method: string | null; payout_email: string | null }>(
+      "select id, email, full_name, payout_method, payout_email from creators where id = $1",
+      [upload.creator_id],
+    );
+    if (!creator) {
+      await sql("delete from app_kv where key = $1", [claimKey]);
+      return;
+    }
+    const mail = cashBonusEmail({
+      name: creator.full_name,
+      hasPayoutMethod: Boolean(creator.payout_method && creator.payout_email),
+      origin,
+    });
+    const sent = await sendAndLog({ template: "cash_bonus", to: creator.email, creatorId: creator.id, ...mail });
+    if (sent.status === "failed") await sql("delete from app_kv where key = $1", [claimKey]);
+  } catch (error) {
+    await sql("delete from app_kv where key = $1", [claimKey]).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function sendPayoutSentEmail(input: {

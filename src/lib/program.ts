@@ -186,7 +186,8 @@ export async function inviteStage2(creatorId: string, origin: string): Promise<{
   );
   if (!claimed) throw new Error("Stage 2 invites are for Stage 1 creators");
   await createContract(claimed, "stage2");
-  const mail = stage2InviteEmail(claimed.full_name, `${origin}/hub`, sportLabelList(claimed.sports || []));
+  const token = await issueMagicLink(claimed.id);
+  const mail = stage2InviteEmail(claimed.full_name, `${origin}/hub/enter?token=${encodeURIComponent(token)}`, sportLabelList(claimed.sports || []));
   const sent = await sendAndLog({ template: "stage2_invite", to: claimed.email, creatorId: claimed.id, ...mail }).catch(() => ({ status: "failed" }));
   return { emailSent: sent.status === "sent" || sent.status === "logged", email: claimed.email };
 }
@@ -202,7 +203,8 @@ export async function invitePaid(creatorId: string, origin: string, months: numb
   );
   if (!claimed) throw new Error("This creator cannot be invited to the paid program");
   await createContract(claimed, "paid", { months: duration, terms: retainer });
-  const mail = stage3InviteEmail(claimed.full_name, `${origin}/hub`, duration, retainer);
+  const token = await issueMagicLink(claimed.id);
+  const mail = stage3InviteEmail(claimed.full_name, `${origin}/hub/enter?token=${encodeURIComponent(token)}`, duration, retainer);
   const sent = await sendAndLog({ template: "stage3_invite", to: claimed.email, creatorId: claimed.id, ...mail }).catch(() => ({ status: "failed" }));
   return { emailSent: sent.status === "sent" || sent.status === "logged", email: claimed.email };
 }

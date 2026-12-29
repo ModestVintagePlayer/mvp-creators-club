@@ -506,7 +506,7 @@ export function AdminApp() {
                       <div className="acts">
                         {pendingGift ? <button type="button" className="mini solid" onClick={() => act("approve_gift", pendingGift.id)}>Approve &amp; Create Shopify Gift Order</button> : null}
                         <button type="button" className="mini" disabled={c.stage !== "s1" || !hasContent} onClick={() => { if (window.confirm("Send the Stage 2 invite email to this creator?")) void act("stage2", c.id); }}>Invite to Stage 2</button>
-                        <button type="button" className="mini" disabled={c.stage === "paid" || !hasContent} onClick={() => act("paid", c.id, { months: paidMonths, terms: paidTerms })}>Invite to Stage 3 Paid 3–6 mo</button>
+                        <button type="button" className="mini" disabled={c.stage === "paid" || !hasContent} onClick={() => { if (window.confirm("Send the Paid Ambassador invite email to this creator?")) void act("paid", c.id, { months: paidMonths, terms: paidTerms }); }}>Invite to Stage 3 Paid 3–6 mo</button>
                       </div>
                     </li>
                   </ol>
@@ -806,7 +806,7 @@ export function AdminApp() {
                       <div className="foot">
                         <div className="btns">
                           {u.status !== "approved" ? <button type="button" className="mini solid" onClick={() => act("approve_content", u.id)}>Approve</button> : null}
-                          {u.status !== "changes" ? <button type="button" className="mini" onClick={() => { const note = window.prompt("Optional note for the creator", "") ?? ""; void act("revise_content", u.id, { note }); }}>Request Revision</button> : null}
+                          {u.status !== "changes" ? <button type="button" className="mini" onClick={() => { const note = window.prompt("Optional note for the creator", ""); if (note === null) return; void act("revise_content", u.id, { note }); }}>Request Revision</button> : null}
                           <button type="button" className={`mini bonus${u.scaled_paid_ad ? " solid" : ""}`} onClick={() => { if (u.scaled_paid_ad || window.confirm("Mark this as a scaled paid ad? This emails the creator about the US$200 cash bonus.")) void act("toggle_scaled_ad", u.id); }}>{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : "Mark Scaled Paid Ad ($200 Bonus Earned)"}</button>
                           <a className="mini" href={`/api/files/${u.id}`} download>Download</a>
                         </div>
