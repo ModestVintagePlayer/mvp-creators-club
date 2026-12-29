@@ -172,6 +172,7 @@ td.r,th.r{text-align:right}
 .cgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
 .ccard{background:var(--white);border:1px solid var(--line);display:flex;flex-direction:column}
 .ccard .ph{background:var(--white);aspect-ratio:1/1;padding:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;border-bottom:1px solid var(--line)}
+.ccard .ph a{display:flex;width:100%;height:100%;align-items:center;justify-content:center}
 .ccard .ph img{width:100%;height:100%;object-fit:contain}
 .ccard .body{padding:16px 18px 18px;display:flex;flex-direction:column;flex:1}
 .ccard .ty{font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}

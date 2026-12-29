@@ -771,7 +771,7 @@ export function AdminApp() {
                 return (
                   <article className="ccard" key={u.id}>
                     <div className="ph">
-                      {u.mime_type.startsWith("video/") ? <video src={`/api/files/${u.id}`} controls style={{ width: "100%", height: "100%" }} /> : <img src={`/api/files/${u.id}`} alt={u.title} />}
+                      {u.mime_type.startsWith("video/") ? <video src={`/api/files/${u.id}`} controls preload="none" style={{ width: "100%", height: "100%" }} /> : <a href={`/api/files/${u.id}`} target="_blank" rel="noreferrer"><img src={`/api/files/${u.id}`} alt={u.title} loading="lazy" /></a>}
                     </div>
                     <div className="body">
                       <span className="ty">{u.kind}</span>
@@ -780,7 +780,7 @@ export function AdminApp() {
                       <div className="foot">
                         <div className="btns">
                           {u.status !== "approved" ? <button type="button" className="mini solid" onClick={() => act("approve_content", u.id)}>Approve</button> : null}
-                          {u.status !== "changes" ? <button type="button" className="mini" onClick={() => act("revise_content", u.id, { note: "Please send a clean revision." })}>Request Revision</button> : null}
+                          {u.status !== "changes" ? <button type="button" className="mini" onClick={() => act("revise_content", u.id, { note: "Please send a revision." })}>Request Revision</button> : null}
                           <button type="button" className={`mini bonus${u.scaled_paid_ad ? " solid" : ""}`} onClick={() => act("toggle_scaled_ad", u.id)}>{u.scaled_paid_ad ? "Scaled Paid Ad ($200 Bonus Earned)" : "Mark Scaled Paid Ad ($200 Bonus Earned)"}</button>
                           <a className="mini" href={`/api/files/${u.id}`} download>Download</a>
                         </div>

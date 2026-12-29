@@ -13,12 +13,12 @@ const SERIF = "'Cormorant Garamond',Georgia,'Times New Roman',serif";
 const SANS = "Jost,'Helvetica Neue',Arial,sans-serif";
 
 const STAGE1_TERMS =
-  "Stage 1: the Creator Kit may include any mix of eligible items totalling US$250 RRP or under. Within 45 days of delivery, upload 5 unique stills of the product in use, plus 1 unboxing and reaction video or 1 product-in-use video of at least 30 seconds.";
+  "Stage 1: the Creator Kit may include any mix of eligible items totalling US$250 RRP or under. Within 45 days of delivery, upload at least 5 unique stills of the product in use, plus at least one video of at least 30 seconds featuring the kit, such as an unboxing, first use or any of the content ideas in the Creator Hub. You're welcome to share as much more as you like.";
 const STAGE2_TERMS =
-  "Stage 2: Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items, including Golf Bags and Punching Bags. Within 45 days of delivery, upload 5 unique images, publish 1 tagged social post, and upload 1 clean video of at least 30 seconds.";
+  "Stage 2: Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items, including Golf Bags and Punching Bags. Within 45 days of delivery, upload at least 5 unique images, publish 1 tagged social post, and upload at least one video (30s+). You're welcome to share more.";
 const PAID_PARTNERSHIP_LINE =
   "Our top creators may be invited into a paid partnership with MVP through the Paid Ambassador Program, with 3–6 month paid contracts for content creation.";
-const FILE_TERMS = "Files must be clean, with no baked-in text or copyrighted music overlays.";
+const FILE_TERMS = "Videos can be raw or pre-edited. No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.";
 const COMMERCIAL_TERMS =
   "Followers receive 10% off with your personal code. You earn 15% commission on every qualifying order placed with that code. Commissions are held for 30 days, then paid monthly from your Creator Hub.";
 const BONUS_TERMS =
@@ -315,12 +315,12 @@ export function kitDispatchedEmail(
       `<p style="margin:0 0 14px;">Dear ${escapeHtml(name)},</p>
        <p style="margin:0 0 14px;">Your Stage 1 Creator Kit${escapeHtml(sportBit)}, ${escapeHtml(piece)}, has been dispatched.</p>
        <p style="margin:0 0 14px;">${escapeHtml(tracking)}</p>
-       <p style="margin:0 0 14px;">The 45-day content window begins when the kit is delivered. Upload clean files from your Creator Hub, with no baked-in text or copyrighted music overlays.</p>
+       <p style="margin:0 0 14px;">The 45-day content window begins when the kit is delivered. Upload from your Creator Hub. Videos can be raw or pre-edited. No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.</p>
        ${cta(hub, ctaLabel)}
        ${termsBlock("stage1")}`,
       origin,
     ),
-    text: `Dear ${name},\n\nYour Stage 1 Creator Kit${sportBit}, ${piece}, has been dispatched.\n${tracking}\n\nThe 45-day content window begins when the kit is delivered. Upload clean files from your Creator Hub.\n${hub}\n\n${termsText("stage1")}\n\n${HALL_OF_FAME_URL}`,
+    text: `Dear ${name},\n\nYour Stage 1 Creator Kit${sportBit}, ${piece}, has been dispatched.\n${tracking}\n\nThe 45-day content window begins when the kit is delivered. Upload from your Creator Hub. Videos can be raw or pre-edited. No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.\n${hub}\n\n${termsText("stage1")}\n\n${HALL_OF_FAME_URL}`,
   };
 }
 
@@ -352,7 +352,7 @@ export function stage3InviteEmail(name: string, hubUrl: string, months: number, 
       `<p style="margin:0 0 14px;">Dear ${escapeHtml(name)},</p>
        <p style="margin:0 0 14px;">The MVP Creators Club would like to invite you into the Paid Ambassador Program for ${months} months.</p>
        <p style="margin:0 0 14px;">${escapeHtml(terms)}</p>
-       <p style="margin:0 0 14px;">Review and sign the paid agreement in your Creator Hub. Elevate your game with a longer partnership, on the same clean-file standard.</p>
+       <p style="margin:0 0 14px;">Review and sign the paid agreement in your Creator Hub. Elevate your game with a longer partnership. Videos can be raw or pre-edited. No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.</p>
        ${cta(hubUrl, "Review and sign in your Creator Hub")}
        ${termsBlock("paid")}`,
       hubUrl,
@@ -494,18 +494,16 @@ export function contentUploadedEmail(input: {
   youtube?: string | null;
 }) {
   const socials = { instagram: input.instagram, tiktok: input.tiktok, youtube: input.youtube };
-  const progress = `${input.uploadCount} of ${input.uploadLimit} uploads`;
   return {
     subject: `New content uploaded · ${input.name}`,
     html: wrap(
       "New creator content to review",
-      `<p style="margin:0 0 14px;">${escapeHtml(input.name)} (${escapeHtml(input.email)}) uploaded ${escapeHtml(input.kind)} for ${escapeHtml(input.stage)}.</p>
+      `<p style="margin:0 0 14px;">${escapeHtml(input.name)} (${escapeHtml(input.email)}) has submitted new content for ${escapeHtml(input.stage)}.</p>
        <p style="margin:0 0 14px;">Social: ${socialLinksHtml(socials)}</p>
-       <p style="margin:0 0 14px;">File: ${escapeHtml(input.filename)} · ${escapeHtml(input.mimeType)}</p>
-       <p style="margin:0 0 14px;">Upload progress: ${escapeHtml(progress)}</p>
+       <p style="margin:0 0 14px;">Open the content library to review everything they've sent.</p>
        ${cta(input.reviewUrl, "Open the Content Library")}`,
       input.reviewUrl,
     ),
-    text: `${input.name} (${input.email}) uploaded ${input.kind} for ${input.stage}.\n${socialLinksText(socials)}\nFile: ${input.filename} · ${input.mimeType}\nUpload progress: ${progress}\n${input.reviewUrl}`,
+    text: `${input.name} (${input.email}) has submitted new content for ${input.stage}.\n${socialLinksText(socials)}\nOpen the content library to review everything they've sent.\n${input.reviewUrl}`,
   };
 }

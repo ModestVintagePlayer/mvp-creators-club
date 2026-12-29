@@ -10,6 +10,7 @@ import {
   chunkDir,
   cleanupAbandonedChunks,
   ensureUploadDirs,
+  maxCreatorUploads,
   maxImageBytes,
   maxVideoBytes,
 } from "@/lib/uploads";
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
   }
 
   const count = await sqlOne<{ count: string }>("select count(*)::text as count from content_uploads where creator_id = $1", [creator.id]);
-  if (Number(count?.count || 0) >= 24) return bad("Upload limit reached for this creator.");
+  if (Number(count?.count || 0) >= maxCreatorUploads()) return bad("This Hub has reached its upload limit. Please contact MVP if you need to add more.");
 
   try {
     await cleanupAbandonedChunks();

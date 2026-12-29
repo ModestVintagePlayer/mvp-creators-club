@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { BRAND } from "@/lib/brand";
+import { BrandGuide } from "./BrandGuide";
 
 export type LookbookItem = {
   src: string;
@@ -39,8 +41,8 @@ const LOOKBOOK: LookbookItem[] = [
 const GUIDELINES = [
   "Natural light",
   "Real sport in use",
-  "Clean vertical 9:16 or 4:5 framing",
-  "Clean files, with no baked-in text or copyrighted music overlays, so clips stay eligible for the US$200 Paid Ad Bonus",
+  "Vertical 9:16 or 4:5 framing",
+  "Videos can be raw or pre-edited. No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.",
 ];
 
 export function HubLookbook() {
@@ -93,7 +95,8 @@ export function HubLookbook() {
           <div>
             <p className="eyebrow">Content Style &amp; Inspiration</p>
             <h2 id="lookbookTitle">The MVP <em>look.</em></h2>
-            <p>Reference these frames before you shoot and upload. Real sport, real leather, and room for the product to be seen.</p>
+            <p>{BRAND.intro}</p>
+            <BrandGuide />
           </div>
           <a className="btn outline" href="https://www.instagram.com/modestvintageplayer/" target="_blank" rel="noreferrer">
             See latest on @modestvintageplayer →

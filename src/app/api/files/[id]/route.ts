@@ -2,10 +2,52 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { currentAdmin, currentCreator } from "@/lib/auth";
-import { uploadFilePath } from "@/lib/data-dir";
+import { uploadFilePath, uploadsDir } from "@/lib/data-dir";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { sqlOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+
+let sharpActive = 0;
+const sharpWaiters: Array<() => void> = [];
+
+async function withSharpSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (sharpActive >= 2) {
+    await new Promise<void>((resolve) => sharpWaiters.push(resolve));
+  } else {
+    sharpActive += 1;
+  }
+  try {
+    return await task();
+  } finally {
+    const next = sharpWaiters.shift();
+    if (next) next();
+    else sharpActive -= 1;
+  }
+}
+
+async function imageThumb(id: string, filePath: string): Promise<Buffer | null> {
+  try {
+    const dir = path.join(uploadsDir(), "thumbs");
+    const thumbPath = path.join(dir, `${id}-480.webp`);
+    const cached = await readFile(thumbPath).catch(() => null);
+    if (cached) return cached;
+    return await withSharpSlot(async () => {
+      const again = await readFile(thumbPath).catch(() => null);
+      if (again) return again;
+      const sharp = (await import("sharp")).default;
+      const thumb = await sharp(filePath).rotate().resize(480, 480, { fit: "inside", withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
+      await mkdir(dir, { recursive: true });
+      const partial = `${thumbPath}.${process.pid}.${Date.now()}.part`;
+      await writeFile(partial, thumb);
+      await rename(partial, thumbPath);
+      return thumb;
+    });
+  } catch {
+    return null;
+  }
+}
 
 function parseRange(header: string | null, size: number): { start: number; end: number } | null {
   if (!header || !header.startsWith("bytes=")) return null;
@@ -43,6 +85,17 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     "cache-control": "private, max-age=120",
     "accept-ranges": "bytes",
   };
+
+  const wantsThumb = new URL(request.url).searchParams.get("thumb") === "1" && row.mime_type.startsWith("image/");
+  if (wantsThumb && row.storage === "disk") {
+    const filePath = row.asset_path || uploadFilePath(id);
+    const thumb = await imageThumb(id, filePath);
+    if (thumb) {
+      return new Response(new Uint8Array(thumb), {
+        headers: { ...headers, "content-type": "image/webp", "content-length": String(thumb.byteLength) },
+      });
+    }
+  }
 
   if (row.storage === "disk") {
     const filePath = row.asset_path || uploadFilePath(id);

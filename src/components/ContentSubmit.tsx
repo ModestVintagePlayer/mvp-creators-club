@@ -30,6 +30,55 @@ type QueueItem = {
   uploadId: string;
 };
 
+function contentIdeas(sports: string[]): { id: string; label: string; prompt: string }[] {
+  const primary = sports[0] || "";
+  const session = primary === "golf" ? "a round" : primary === "boxing" ? "a session" : primary === "racquet" ? "a match" : "a session";
+  const bag = primary === "golf" ? "What's in my bag" : primary === "boxing" ? "What's in my gym bag" : "What's in my bag";
+  return [
+    { id: "unboxing", label: "Unboxing", prompt: "Film the kit as it arrives and the first look at each piece." },
+    { id: "first-use", label: "First use", prompt: `Show the kit in use for the first time during ${session}.` },
+    { id: "bag", label: bag, prompt: "Lay out the pieces you actually take with you." },
+    { id: "breaking-in", label: "Breaking in new gear", prompt: "Show the kit over the first few uses as it starts to feel familiar." },
+    { id: "review", label: "Gear review", prompt: "Speak plainly about fit, feel, and how the kit holds up in use." },
+    { id: "close-up", label: "Close-up details", prompt: "Photograph stitching, grip, leather, and small details in natural light." },
+    { id: "behind", label: "Behind the scenes of a session", prompt: `Show the quiet preparation before or after ${session}.` },
+    { id: "wear", label: "Before and after wear", prompt: "Compare a piece when it is new with the same piece after real use." },
+    { id: "day", label: "A day with my kit", prompt: "Follow the kit through an ordinary day of training or play." },
+  ];
+}
+
+function ContentIdeas({
+  sports,
+  selectedId,
+  onSelect,
+}: {
+  sports: string[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}) {
+  const ideas = contentIdeas(sports);
+  const selected = ideas.find((idea) => idea.id === selectedId) || null;
+  return (
+    <div className="content-ideas">
+      <p className="content-ideas-title">Content ideas</p>
+      <div className="content-idea-row" role="list">
+        {ideas.map((idea) => (
+          <button
+            key={idea.id}
+            type="button"
+            className={`content-idea${selectedId === idea.id ? " is-on" : ""}`}
+            aria-pressed={selectedId === idea.id}
+            onClick={() => onSelect(selectedId === idea.id ? "" : idea.id)}
+          >
+            {idea.label}
+          </button>
+        ))}
+      </div>
+      {selected ? <p className="content-idea-prompt">{selected.prompt}</p> : null}
+    </div>
+  );
+}
+
 const ACCEPT = "image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm";
 const IMAGE_LIMIT = 25 * 1024 * 1024;
 const VIDEO_LIMIT = 500 * 1024 * 1024;
@@ -138,11 +187,13 @@ async function withBackoff<T>(task: () => Promise<T>, signal: AbortSignal): Prom
 export function ContentSubmit({
   stage,
   uploads,
+  sports,
   deliveredAt,
   onUploaded,
 }: {
   stage: string;
   uploads: SubmittedUpload[];
+  sports?: string[];
   deliveredAt: string | null;
   onUploaded: () => Promise<void> | void;
 }) {
@@ -152,6 +203,9 @@ export function ContentSubmit({
   const [messages, setMessages] = useState<string[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [preview, setPreview] = useState<SubmittedUpload | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [ideaId, setIdeaId] = useState("");
+  const refreshTimer = useRef<number | null>(null);
   const queueRef = useRef(queue);
   queueRef.current = queue;
 
@@ -325,11 +379,7 @@ export function ContentSubmit({
       updateItem(item.key, { status: "done", progress: 100, message: "Uploaded", uploadId });
       const warning = queueRef.current.find((entry) => entry.key === item.key)?.warning || item.warning;
       if (warning) setNotes((current) => ({ ...current, [uploadId]: warning }));
-      try {
-        await onUploaded();
-      } catch {
-        // The file is already saved. A refresh failure should not mark it failed.
-      }
+      scheduleRefresh();
     } catch (error) {
       if (controller.signal.aborted || (error instanceof Error && error.message === "cancelled")) {
         updateItem(item.key, { status: "cancelled", message: "Cancelled" });
@@ -358,37 +408,65 @@ export function ContentSubmit({
     pumpQueue();
   }
 
+  const minimumMet = photos >= 5 && videos >= 1;
   const due = deliveredAt ? new Date(new Date(deliveredAt).getTime() + 45 * 24 * 60 * 60 * 1000) : null;
   const windowCopy = due
     ? `Due ${due.toLocaleDateString()}.`
     : "The 45-day window starts when your kit is delivered.";
+  const hasFiles = uploads.length > 0 || queue.length > 0;
+  const visibleUploads = showAll ? uploads : uploads.slice(0, 12);
+
+  function scheduleRefresh() {
+    if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
+    refreshTimer.current = window.setTimeout(() => {
+      void Promise.resolve(onUploaded());
+    }, 700);
+  }
+
+  function openPicker() {
+    inputRef.current?.click();
+  }
 
   return (
-    <section className="content-submit" id="content" aria-labelledby="contentTitle">
+    <section
+      className={`content-submit${dragOver ? " is-over" : ""}`}
+      id="content"
+      aria-labelledby="contentTitle"
+      onDragOver={(event) => {
+        event.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragOver(false);
+        if (event.dataTransfer.files.length) void addFiles(event.dataTransfer.files);
+      }}
+    >
       <div className="wrap">
         <p className="eyebrow">Content</p>
         <h2 id="contentTitle">Submit your content</h2>
-        {showStage1 ? (
-          <p className="content-progress">Photos {Math.min(photos, 5)} of 5 · Video {Math.min(videos, 1)} of 1</p>
+        {showStage1 || showStage2 ? (
+          minimumMet ? (
+            <>
+              <p className="content-progress">{photos} photo{photos === 1 ? "" : "s"} · {videos} video{videos === 1 ? "" : "s"}</p>
+              <p className="content-window">Minimum complete. We'd love to see more.</p>
+              {showStage2 ? <p className="content-window">1 tagged social post</p> : null}
+            </>
+          ) : (
+            <>
+              <p className="content-progress">Minimum: 5 photos and 1 video</p>
+              <p className="content-progress">Photos {photos}/5 · Video {videos}/1{showStage2 ? " · 1 tagged social post" : ""}</p>
+            </>
+          )
         ) : null}
-        {showStage2 ? (
-          <p className="content-progress">Photos {Math.min(photos, 5)} of 5 · Video {Math.min(videos, 1)} of 1 · 1 tagged social post</p>
-        ) : null}
-        {stage !== "paid" ? <p className="content-window">{windowCopy}</p> : null}
-        <p className="content-clean">Clean files only, with no text or music overlays.</p>
+        {stage !== "paid" && !minimumMet ? <p className="content-window">{windowCopy}</p> : null}
+        <p className="content-clean">Raw or pre-edited video. No copyrighted music.</p>
+        {!minimumMet && (showStage1 || showStage2) ? <p className="content-clean">You're welcome to share as much more as you like.</p> : null}
+        <ContentIdeas sports={sports || []} selectedId={ideaId} onSelect={setIdeaId} />
 
         <div
           className={`dropzone${dragOver ? " is-over" : ""}`}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragOver(false);
-            if (event.dataTransfer.files.length) void addFiles(event.dataTransfer.files);
-          }}
         >
           <input
             ref={inputRef}
@@ -402,8 +480,8 @@ export function ContentSubmit({
               event.target.value = "";
             }}
           />
-          <button type="button" className="btn" onClick={() => inputRef.current?.click()}>
-            Add photos or video
+          <button type="button" className="btn" onClick={openPicker}>
+            {hasFiles ? "Add more content" : "Add photos or video"}
           </button>
           <p>{touchPicker ? "You can choose several photos and videos at once." : "Drop files here, or use the button. Photos and videos can be added together."}</p>
         </div>
@@ -425,7 +503,7 @@ export function ContentSubmit({
                   <span className="queue-name">{item.file.name}</span>
                   <span className="progress-track" aria-hidden="true"><span style={{ width: `${item.progress}%` }} /></span>
                   <span className="queue-meta">{item.status === "uploading" ? `${item.progress}%` : item.message || "Waiting"}</span>
-                  {item.warning ? <span className="queue-warn">{item.warning}</span> : null}
+                  {item.warning && !minimumMet ? <span className="queue-warn">{item.warning}</span> : null}
                 </span>
                 {item.status === "failed" || item.status === "cancelled" ? (
                   <button type="button" className="copy-inline" onClick={() => retryItem(item.key)}>Retry</button>
@@ -439,20 +517,24 @@ export function ContentSubmit({
         ) : null}
 
         <div className="upload-grid">
+          {uploads.length > 0 ? <button type="button" className="upload-tile upload-add" onClick={openPicker} aria-label="Add more content">+</button> : null}
           {uploads.length === 0 ? <p className="content-window">No content submitted yet.</p> : null}
-          {uploads.map((item) => (
+          {visibleUploads.map((item) => (
             <button type="button" className="upload-tile" key={item.id} onClick={() => setPreview(item)}>
               {item.mime_type.startsWith("video/") ? (
                 <span className="upload-video">Video</span>
               ) : (
-                <img src={`/api/files/${item.id}`} alt="" loading="lazy" />
+                <img src={`/api/files/${item.id}?thumb=1`} alt="" loading="lazy" />
               )}
               <span className="upload-status">{item.scaled_paid_ad ? "Scaled Paid Ad · US$200 Bonus Earned" : statusLabel(item.status)}</span>
-              {notes[item.id] ? <span className="upload-note">{notes[item.id]}</span> : null}
+              {notes[item.id] && !minimumMet ? <span className="upload-note">{notes[item.id]}</span> : null}
               {item.review_note ? <span className="upload-note">{item.review_note}</span> : null}
             </button>
           ))}
         </div>
+        {uploads.length > 12 && !showAll ? (
+          <button type="button" className="copy-inline" onClick={() => setShowAll(true)}>Show all</button>
+        ) : null}
       </div>
 
       {preview ? (
