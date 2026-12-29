@@ -346,7 +346,7 @@ export function HubApp() {
               <p className="onboard-lead">You have been accepted. Review the Partnership Agreement, then choose your Creator Kit.</p>
               <dl className="onboard-summary">
                 <div><dt>Your kit</dt><dd>Choose a Creator Kit after you sign. Kit allowance up to US$250.</dd></div>
-                <div><dt>Your content</dt><dd>At least 5 photos and one video of at least 30 seconds featuring the kit, such as an unboxing, first use or any of the content ideas in the Creator Hub. You're welcome to share as much more as you like.</dd></div>
+                <div><dt>Your content</dt><dd>Within 45 days of delivery, at least 5 photos and 1 video (30s+). You're welcome to share more.</dd></div>
                 <div><dt>Your earnings</dt><dd>Your 10% follower code and 15% commission unlock after you sign.</dd></div>
               </dl>
               {stage1Contract ? (
@@ -796,7 +796,7 @@ export function HubApp() {
               <div className="wrap">
                 <p className="eyebrow center">How the partnership works</p>
                 <ol>
-                  <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Creator Kit and your code</h3><p>Select a Creator Kit, then upload at least 5 photos and one video of at least 30 seconds featuring the kit, such as an unboxing, first use or any of the content ideas in the Creator Hub. You're welcome to share as much more as you like. A public post is not required. Your code gives followers 10% off, and you earn 15% commission.</p></li>
+                  <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Creator Kit and your code</h3><p>Select a Creator Kit, then within 45 days upload at least 5 photos and 1 video (30s+). You're welcome to share more. A public post is not required. Your code gives followers 10% off, and you earn 15% commission.</p></li>
                   <li className={hub.creator.stage === "s2" ? "current" : ""}><span className="lvl">Stage 2</span><h3>A larger kit, by invitation</h3><p>If Stage 1 content is complete, MVP may invite you to Stage 2, which includes Golf Bags and Heavy Punching Bags. Stage 2 is invite-only and at MVP&apos;s discretion.</p></li>
                   <li className={hub.creator.stage === "paid" ? "current" : ""}><span className="lvl">Stage 3</span><h3>Paid Ambassador Program</h3><p>{paidPartnershipLine}</p></li>
                 </ol>
@@ -805,7 +805,7 @@ export function HubApp() {
 
             <section className="strip">
               <div className="wrap cols">
-                <div className="col"><h3>Your Content</h3><p>Stage 1 asks for at least 5 photos and one video of at least 30 seconds featuring the kit, such as an unboxing, first use or any of the content ideas in the Creator Hub. You're welcome to share as much more as you like.</p></div>
+                <div className="col"><h3>Your Content</h3><p>Within 45 days of delivery, at least 5 photos and 1 video (30s+). You're welcome to share more.</p></div>
                 <div className="col"><h3>Brand &amp; Disclosure</h3><p>Real MVP photography and footage only. Please disclose your MVP partnership on sponsored posts. Content licence: indefinite for organic and website use; 12 months for paid advertising.</p></div>
                 <div className="col"><h3>Questions?</h3><p>Need sizing help, a shipping update, or shoot notes? Email us at <a href="mailto:info@themvp.co.nz">info@themvp.co.nz</a>.</p></div>
               </div>

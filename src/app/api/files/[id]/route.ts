@@ -3,23 +3,47 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { currentAdmin, currentCreator } from "@/lib/auth";
 import { uploadFilePath, uploadsDir } from "@/lib/data-dir";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { sqlOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
+let sharpActive = 0;
+const sharpWaiters: Array<() => void> = [];
+
+async function withSharpSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (sharpActive >= 2) {
+    await new Promise<void>((resolve) => sharpWaiters.push(resolve));
+  } else {
+    sharpActive += 1;
+  }
+  try {
+    return await task();
+  } finally {
+    const next = sharpWaiters.shift();
+    if (next) next();
+    else sharpActive -= 1;
+  }
+}
+
 async function imageThumb(id: string, filePath: string): Promise<Buffer | null> {
   try {
-    const sharp = (await import("sharp")).default;
     const dir = path.join(uploadsDir(), "thumbs");
-    const thumbPath = path.join(dir, `${id}.webp`);
+    const thumbPath = path.join(dir, `${id}-480.webp`);
     const cached = await readFile(thumbPath).catch(() => null);
     if (cached) return cached;
-    const thumb = await sharp(filePath).rotate().resize(320, 320, { fit: "cover" }).webp({ quality: 72 }).toBuffer();
-    await mkdir(dir, { recursive: true });
-    await writeFile(thumbPath, thumb);
-    return thumb;
+    return await withSharpSlot(async () => {
+      const again = await readFile(thumbPath).catch(() => null);
+      if (again) return again;
+      const sharp = (await import("sharp")).default;
+      const thumb = await sharp(filePath).rotate().resize(480, 480, { fit: "inside", withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
+      await mkdir(dir, { recursive: true });
+      const partial = `${thumbPath}.${process.pid}.${Date.now()}.part`;
+      await writeFile(partial, thumb);
+      await rename(partial, thumbPath);
+      return thumb;
+    });
   } catch {
     return null;
   }

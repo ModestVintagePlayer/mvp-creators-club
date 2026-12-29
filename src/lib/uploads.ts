@@ -55,16 +55,22 @@ export async function freeDiskBytes(): Promise<number> {
 
 export async function assertDiskSpace(neededBytes: number): Promise<void> {
   const free = await freeDiskBytes();
-  await syncStorageAlerts(free);
-  if (free - neededBytes < MIN_FREE_DISK_BYTES) {
+  const fits = free - neededBytes >= MIN_FREE_DISK_BYTES;
+  await syncStorageAlerts(free, fits);
+  if (!fits) {
     await notifyLowStorageOnce(free);
     throw new Error("Storage is too low to accept this upload. Please try again later.");
   }
 }
 
-async function syncStorageAlerts(freeBytes: number): Promise<void> {
+async function syncStorageAlerts(freeBytes: number, fits: boolean): Promise<void> {
   if (freeBytes >= STORAGE_WARN_BYTES) {
     await sql("delete from app_kv where key = $1", [STORAGE_WARN_KEY]).catch(() => undefined);
+  }
+  if (fits) {
+    await sql("delete from app_kv where key = $1", [STORAGE_ALERT_KEY]).catch(() => undefined);
+  }
+  if (freeBytes >= STORAGE_WARN_BYTES) {
     return;
   }
   const existing = await sqlOne<{ value: string }>("select value from app_kv where key = $1", [STORAGE_WARN_KEY]);
@@ -85,15 +91,19 @@ async function syncStorageAlerts(freeBytes: number): Promise<void> {
 }
 
 export async function claimCreatorUploadEmail(creatorId: string): Promise<boolean> {
-  const key = `upload_mail:${creatorId}`;
-  const claimed = await sqlOne<{ key: string }>(
-    `insert into app_kv (key, value, updated_at) values ($1, '1', now())
-     on conflict (key) do update set value = '1', updated_at = now()
-     where app_kv.updated_at < now() - interval '30 minutes'
-     returning key`,
-    [key],
-  );
-  return Boolean(claimed);
+  try {
+    const key = `upload_mail:${creatorId}`;
+    const claimed = await sqlOne<{ key: string }>(
+      `insert into app_kv (key, value, updated_at) values ($1, '1', now())
+       on conflict (key) do update set value = '1', updated_at = now()
+       where app_kv.updated_at < now() - interval '30 minutes'
+       returning key`,
+      [key],
+    );
+    return Boolean(claimed);
+  } catch {
+    return false;
+  }
 }
 
 async function notifyLowStorageOnce(freeBytes: number): Promise<void> {

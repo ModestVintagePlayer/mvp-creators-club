@@ -37,7 +37,7 @@ function contentIdeas(sports: string[]): { id: string; label: string; prompt: st
   return [
     { id: "unboxing", label: "Unboxing", prompt: "Film the kit as it arrives and the first look at each piece." },
     { id: "first-use", label: "First use", prompt: `Show the kit in use for the first time during ${session}.` },
-    { id: "bag", label: bag, prompt: "Lay out the pieces you actually take with you, without extra text on the image." },
+    { id: "bag", label: bag, prompt: "Lay out the pieces you actually take with you." },
     { id: "breaking-in", label: "Breaking in new gear", prompt: "Show the kit over the first few uses as it starts to feel familiar." },
     { id: "review", label: "Gear review", prompt: "Speak plainly about fit, feel, and how the kit holds up in use." },
     { id: "close-up", label: "Close-up details", prompt: "Photograph stitching, grip, leather, and small details in natural light." },
@@ -419,8 +419,7 @@ export function ContentSubmit({
   function scheduleRefresh() {
     if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
     refreshTimer.current = window.setTimeout(() => {
-      const y = window.scrollY;
-      void Promise.resolve(onUploaded()).finally(() => window.scrollTo(0, y));
+      void Promise.resolve(onUploaded());
     }, 700);
   }
 
@@ -452,13 +451,18 @@ export function ContentSubmit({
             <>
               <p className="content-progress">{photos} photo{photos === 1 ? "" : "s"} · {videos} video{videos === 1 ? "" : "s"}</p>
               <p className="content-window">Minimum complete. We'd love to see more.</p>
+              {showStage2 ? <p className="content-window">1 tagged social post</p> : null}
             </>
           ) : (
-            <p className="content-progress">Photos {photos} of 5 minimum · Video {videos} of 1 minimum{showStage2 ? " · 1 tagged social post" : ""}</p>
+            <>
+              <p className="content-progress">Minimum: 5 photos and 1 video</p>
+              <p className="content-progress">Photos {photos}/5 · Video {videos}/1{showStage2 ? " · 1 tagged social post" : ""}</p>
+            </>
           )
         ) : null}
         {stage !== "paid" && !minimumMet ? <p className="content-window">{windowCopy}</p> : null}
-        <p className="content-clean">Clean files only, with no text or music overlays. You're welcome to share as much more as you like.</p>
+        <p className="content-clean">Clean files only, with no text or music overlays.</p>
+        {!minimumMet && (showStage1 || showStage2) ? <p className="content-clean">You're welcome to share as much more as you like.</p> : null}
         <ContentIdeas sports={sports || []} selectedId={ideaId} onSelect={setIdeaId} />
 
         <div
@@ -513,7 +517,7 @@ export function ContentSubmit({
         ) : null}
 
         <div className="upload-grid">
-          <button type="button" className="upload-tile upload-add" onClick={openPicker} aria-label="Add more content">+</button>
+          {uploads.length > 0 ? <button type="button" className="upload-tile upload-add" onClick={openPicker} aria-label="Add more content">+</button> : null}
           {uploads.length === 0 ? <p className="content-window">No content submitted yet.</p> : null}
           {visibleUploads.map((item) => (
             <button type="button" className="upload-tile" key={item.id} onClick={() => setPreview(item)}>

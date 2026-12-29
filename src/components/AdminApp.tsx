@@ -771,7 +771,7 @@ export function AdminApp() {
                 return (
                   <article className="ccard" key={u.id}>
                     <div className="ph">
-                      {u.mime_type.startsWith("video/") ? <video src={`/api/files/${u.id}`} controls preload="none" style={{ width: "100%", height: "100%" }} /> : <img src={`/api/files/${u.id}?thumb=1`} alt={u.title} loading="lazy" />}
+                      {u.mime_type.startsWith("video/") ? <video src={`/api/files/${u.id}`} controls preload="none" style={{ width: "100%", height: "100%" }} /> : <a href={`/api/files/${u.id}`} target="_blank" rel="noreferrer"><img src={`/api/files/${u.id}`} alt={u.title} loading="lazy" /></a>}
                     </div>
                     <div className="body">
                       <span className="ty">{u.kind}</span>

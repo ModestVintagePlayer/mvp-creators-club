@@ -96,7 +96,8 @@ export async function POST(request: Request) {
   await removeChunkDir(id);
 
   const uploadCount = Number(count?.count || 0) + 1;
-  if (!(await claimCreatorUploadEmail(creator.id))) return json({ ok: true, id });
+  const shouldEmail = await claimCreatorUploadEmail(creator.id);
+  if (!shouldEmail) return json({ ok: true, id });
   const mail = contentUploadedEmail({
     name: creator.full_name,
     email: creator.email,
