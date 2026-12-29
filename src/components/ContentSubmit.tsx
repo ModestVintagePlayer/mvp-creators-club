@@ -461,7 +461,7 @@ export function ContentSubmit({
           )
         ) : null}
         {stage !== "paid" && !minimumMet ? <p className="content-window">{windowCopy}</p> : null}
-        <p className="content-clean">Clean files only, with no text or music overlays.</p>
+        <p className="content-clean">Raw or pre-edited video. No copyrighted music.</p>
         {!minimumMet && (showStage1 || showStage2) ? <p className="content-clean">You're welcome to share as much more as you like.</p> : null}
         <ContentIdeas sports={sports || []} selectedId={ideaId} onSelect={setIdeaId} />
 

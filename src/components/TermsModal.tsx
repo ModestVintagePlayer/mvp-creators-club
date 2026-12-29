@@ -44,8 +44,8 @@ export function TermsModal({ open, onClose }: { open: boolean; onClose: () => vo
           <p>
             The Stage 1 Creator Pack may include any mix of eligible items totalling US$250 RRP or under.
             Approved Stage 1 creators must upload 5 unique in-use stills and 1 unboxing, reaction, or product-in-use video
-            of at least 30 seconds within 45 days of delivery, through the Creator Hub. Files must be clean, with no
-            baked-in text or copyrighted music.
+            of at least 30 seconds within 45 days of delivery, through the Creator Hub. Videos can be raw or pre-edited.
+            No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.
           </p>
           <h3>No Resale / Non-Delivery</h3>
           <p>

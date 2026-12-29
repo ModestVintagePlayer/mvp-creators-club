@@ -41,8 +41,8 @@ const LOOKBOOK: LookbookItem[] = [
 const GUIDELINES = [
   "Natural light",
   "Real sport in use",
-  "Clean vertical 9:16 or 4:5 framing",
-  "Clean files, with no baked-in text or copyrighted music overlays, so clips stay eligible for the US$200 Paid Ad Bonus",
+  "Vertical 9:16 or 4:5 framing",
+  "Videos can be raw or pre-edited. No copyrighted music, and please keep any on-screen text minimal. Photos should be free of text overlays.",
 ];
 
 export function HubLookbook() {
