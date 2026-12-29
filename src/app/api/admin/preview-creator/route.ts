@@ -22,5 +22,7 @@ export async function POST(request: Request) {
   const session = await createSession("creator", creator.id);
   const response = json({ ok: true, hub: "/hub" });
   response.headers.append("set-cookie", sessionCookie("creator", session));
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  response.headers.append("set-cookie", `mvp_hub_preview=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${secure}`);
   return response;
 }

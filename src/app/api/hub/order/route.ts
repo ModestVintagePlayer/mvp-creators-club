@@ -39,9 +39,9 @@ export async function POST(request: Request) {
   const stage = body?.stage === "s2" ? "s2" : "s1";
   const country = creator.country.trim().toUpperCase();
   const requestedCountry = cleanText(body?.country, 8).toUpperCase();
-  if (!isRegion(country)) return bad("Gifts currently ship to the United States, Australia, and Canada only.");
+  if (!isRegion(country)) return bad("Creator Kit orders currently ship to the United States, Australia, and Canada only.");
   if (requestedCountry && requestedCountry !== country) {
-    return bad("Gift orders ship to the country on your approved application.");
+    return bad("Creator Kit orders ship to the country on your approved application.");
   }
   if (creator.stage === "pending" || creator.stage === "declined") {
     return bad("Your application is not approved yet.");
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     "select id from contracts where creator_id = $1 and kind = $2 and status = 'signed'",
     [creator.id, kind],
   );
-  if (!signed) return bad("Please sign your agreement before placing the gift order.");
+  if (!signed) return bad("Please sign your Partnership Agreement before placing the order.");
 
   if (stage === "s1" && creator.stage !== "s1" && creator.stage !== "s2" && creator.stage !== "paid") {
     return bad("Your application is not approved yet.");
@@ -68,12 +68,12 @@ export async function POST(request: Request) {
   if (existing && giftOrderOpen(existing.status) && existing.status !== GIFT_APPROVING) {
     return bad(
       existing.shopify_order_ref
-        ? `This gift order has already been placed as ${existing.shopify_order_ref}.`
-        : "This gift order has already been placed.",
+        ? `This order has already been placed as ${existing.shopify_order_ref}.`
+        : "This order has already been placed.",
     );
   }
   if (existing?.status === GIFT_APPROVING && existing.shopify_order_id) {
-    return bad(`This gift order has already been placed as ${existing.shopify_order_ref || existing.shopify_order_id}.`);
+    return bad(`This order has already been placed as ${existing.shopify_order_ref || existing.shopify_order_id}.`);
   }
 
   const shipping = parseShippingDetails(body, {
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
           : creator.stage1_product_id
             ? [{ productId: creator.stage1_product_id, variantId: cleanText(body?.variantId, 180) || creator.stage1_variant_id || "", quantity: 1 }]
             : [];
-    if (bagInputs.length === 0) return bad("Please add at least one Stage 1 Creator Pack item.");
+    if (bagInputs.length === 0) return bad("Please add at least one Stage 1 Creator Kit item.");
 
     const resolved = resolveStage1BagItems(catalog.products, bagInputs);
     if (resolved.error) return bad(resolved.error);
@@ -124,7 +124,7 @@ export async function POST(request: Request) {
     const label = bagLabel(resolved.items);
     const lineItems = resolved.items.map((item) => {
       const product = catalog.products.find((entry) => entry.id === item.productId);
-      if (!product) throw new Error("Please choose Stage 1 Creator Pack items from the current catalog.");
+      if (!product) throw new Error("Please choose Stage 1 Creator Kit items from the current catalog.");
       return { product, variantId: item.shopifyVariantId, quantity: bagItemQuantity(item) };
     });
 
@@ -161,7 +161,7 @@ export async function POST(request: Request) {
         variantOptions: JSON.stringify(first.variantOptions || {}),
         bagJson: JSON.stringify(resolved.items),
       });
-      if (!claimed) return bad("This gift order has already been placed.");
+      if (!claimed) return bad("This order has already been placed.");
     }
 
     return finishShopifyOrder({
@@ -193,9 +193,9 @@ export async function POST(request: Request) {
   const approvedProductId = creator.stage2_product_id || "";
   const productId = requestedProductId || approvedProductId;
   const product = catalog.products.find((item) => item.id === productId) || null;
-  if (!product) return bad("Please choose a gift piece from the current catalog.");
+  if (!product) return bad("Please choose a Stage 2 piece from the current catalog.");
   if (!product.inStock) return bad("That piece is currently out of stock.");
-  if (!product.stage2) return bad("Please choose a Stage 2 gift, such as a Golf Bag or Punching Bag.");
+  if (!product.stage2) return bad("Please choose a Stage 2 piece, such as a Golf Bag or Punching Bag.");
   if (blockedForRegion(product, country)) return bad("That piece is available for US shipping only.");
 
   const requestedVariant = cleanText(body?.variantId, 180);
@@ -230,7 +230,7 @@ export async function POST(request: Request) {
       variantOptions: JSON.stringify(chosen.variant.options || {}),
       bagJson: null,
     });
-    if (!claimed) return bad("This gift order has already been placed.");
+    if (!claimed) return bad("This order has already been placed.");
   }
 
   return finishShopifyOrder({
@@ -274,7 +274,7 @@ async function finishShopifyOrder(input: {
     });
     if (shopify.mode === "shopify" && !shopify.orderId) {
       throw new GiftOrderIncompleteError(
-        "The Shopify gift order is still a draft and was not confirmed. MVP has been notified.",
+        "The order is still being confirmed. MVP has been notified.",
         shopify.draftId || "",
       );
     }
@@ -294,10 +294,10 @@ async function finishShopifyOrder(input: {
       id: input.id,
       status: GIFT_PLACED,
       orderRef: shopify.ref,
-      message: `Order confirmed ${shopify.ref}. Your $0 VIP Creator Pack is ready for fulfilment.`,
+      message: `Order confirmed ${shopify.ref}. Your Creator Kit is being prepared.`,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "The Shopify gift order could not be created.";
+    const message = error instanceof Error ? error.message : "The order could not be created.";
     if (error instanceof GiftOrderIncompleteError && error.draftId) {
       await sql("update gift_orders set shopify_draft_id = $2, status = $3 where id = $1", [
         input.id,

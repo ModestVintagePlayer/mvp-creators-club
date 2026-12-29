@@ -1,7 +1,6 @@
 import { currentAdmin, currentCreator } from "@/lib/auth";
 import { agreementHtml } from "@/lib/agreements";
 import { sportLabelList } from "@/lib/catalog";
-import { giftLabel } from "@/lib/variants";
 import { sqlOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +47,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
           creatorName: row.full_name,
           email: row.email,
           sports: sportLabelList(row.sports || []),
-          productTitle: row.kind === "stage2" ? row.stage2_product_title : giftLabel(row.stage1_product_title, row.stage1_variant_title),
+          productTitle: row.kind === "stage2" ? row.stage2_product_title : "Chosen in the Creator Hub after signing",
           durationMonths: row.duration_months,
           retainerTerms: row.retainer_terms,
         });

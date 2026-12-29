@@ -3,11 +3,12 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { CatalogProduct } from "@/lib/catalog";
 import { GIFT_CANCELLED, GIFT_DECLINED, giftHubStatus, giftOrderOpen } from "@/lib/gifts";
-import { bagItemCount, bagItemKey, bagItemQuantity, bagTotalUsd, formatUsd, parseStage1Bag, STAGE1_BAG_LIMIT_USD, type Stage1BagItem } from "@/lib/creator-bag";
+import { bagItemKey, bagItemQuantity, bagTotalUsd, formatUsd, parseStage1Bag, STAGE1_BAG_LIMIT_USD, type Stage1BagItem } from "@/lib/creator-bag";
 import { normalizeProvinceCode, regionsForCountry } from "@/lib/shipping";
 import { giftLabel, matchVariant, needsVariantChoice } from "@/lib/variants";
+import { CreatorAgreementPanel } from "./CreatorAgreementPanel";
 import { HubInstagramEmbed, HubLookbook } from "./HubLookbook";
-import { Stage1BagPicker, Stage1OrderSummary } from "./Stage1BagPicker";
+import { KitAllowance, Stage1BagPicker, Stage1OrderSummary } from "./Stage1BagPicker";
 import { VariantFields } from "./VariantFields";
 
 type HubState = {
@@ -45,6 +46,7 @@ type HubState = {
     payouts: { id: string; amount_cents: number; paid_at: string; reference_note: string | null }[];
   };
   contracts: { id: string; kind: string; title: string; reference: string; status: string; signed_at: string | null }[];
+  agreementSigned?: boolean;
   orders: { id: string; stage: string; product_title: string; product_image: string | null; shopify_order_ref: string | null; shopify_order_id: string | null; status: string; tracking_number: string | null; mode: string; variant_title: string | null; bag_json: string | null; shipping_address: string | null; created_at: string }[];
   uploads: { id: string; kind: string; title: string; status: string; mime_type: string; created_at: string; scaled_paid_ad?: boolean }[];
   catalog: CatalogProduct[];
@@ -61,6 +63,8 @@ export function HubApp() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [signedName, setSignedName] = useState("");
+  const [justSigned, setJustSigned] = useState(false);
+  const [kitOpen, setKitOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
   const [placing, setPlacing] = useState(false);
   const [shipping, setShipping] = useState({
@@ -182,14 +186,10 @@ export function HubApp() {
     setSent(false);
   }
 
-  async function signContract(contractId: string) {
-    const response = await fetch("/api/hub/sign", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ contractId, signedName }),
-    });
-    const data = await response.json();
-    setNotice(response.ok ? "Agreement signed." : data.error);
+  async function afterSigned() {
+    setJustSigned(true);
+    setNotice("Agreement signed.");
+    window.scrollTo({ top: 0, behavior: "smooth" });
     await refresh();
   }
 
@@ -204,18 +204,18 @@ export function HubApp() {
     }
     if (stage === "s1") {
       if (stage1Bag.length === 0) {
-        setNotice("Please add at least one Stage 1 Creator Pack item.");
+        setNotice("Please add at least one Stage 1 Creator Kit item.");
         return;
       }
       if (bagTotalUsd(stage1Bag) > STAGE1_BAG_LIMIT_USD) {
-        setNotice("The Stage 1 Creator Pack must total US$250 RRP or under.");
+        setNotice("The Stage 1 Creator Kit must stay within the kit allowance.");
         return;
       }
       if (stage1Bag.some((item) => {
         const product = hub?.catalog.find((entry) => entry.id === item.productId);
         return product && needsVariantChoice(product) && !item.variantId;
       })) {
-        setNotice("Please choose the hand, size, or weight for each Stage 1 Creator Pack item.");
+        setNotice("Please choose the hand, size, or weight for each Stage 1 Creator Kit item.");
         return;
       }
       setPlacing(true);
@@ -239,7 +239,7 @@ export function HubApp() {
     const product = hub?.catalog.find((item) => item.id === stage2Pick);
     const variant = product ? matchVariant(product, stage2Selection) : undefined;
     if (product && needsVariantChoice(product) && (!variant || !variant.available)) {
-      setNotice("Please choose the hand, size, or weight for this gift.");
+      setNotice("Please choose the hand, size, or weight for this piece.");
       return;
     }
     setPlacing(true);
@@ -324,13 +324,19 @@ export function HubApp() {
     return complete.ok;
   }
 
-  const stageLabel = hub?.creator.stage === "paid" ? "Stage 3 · Paid Ambassador Program" : hub?.creator.stage === "s2" ? "Stage 2 · Larger-Value Gift Unlock" : "Stage 1 · Creator Pack";
+  const stageLabel = hub?.creator.stage === "paid" ? "Stage 3 · Paid Ambassador Program" : hub?.creator.stage === "s2" ? "Stage 2 · Creator Kit" : "Stage 1 · Creator Kit";
   const stage1Order = hub?.orders.find((o) => o.stage === "s1" && giftOrderOpen(o.status));
   const stage2Order = hub?.orders.find((o) => o.stage === "s2" && giftOrderOpen(o.status));
   const stage1Declined = hub?.orders.find((o) => o.stage === "s1" && (o.status === GIFT_DECLINED || o.status === GIFT_CANCELLED));
   const stage2Declined = hub?.orders.find((o) => o.stage === "s2" && (o.status === GIFT_DECLINED || o.status === GIFT_CANCELLED));
   const openContract = hub?.contracts.find((c) => c.status !== "signed");
+  const stage1Contract = hub?.contracts.find((c) => c.kind === "stage1");
+  const stage1Signed = stage1Contract?.status === "signed" || Boolean(hub?.agreementSigned);
   const orderPlaced = Boolean(stage1Order);
+  const onboardingAgreement = Boolean(hub && hub.creator.stage === "s1" && !stage1Signed);
+  const onboardingWelcome = Boolean(hub && stage1Signed && !stage1Order && justSigned && !kitOpen);
+  const onboardingPack = Boolean(hub && stage1Signed && !stage1Order && !onboardingWelcome);
+  const paidPartnershipLine = "Our top creators may be invited into a paid partnership with MVP through the Paid Ambassador Program, with 3–6 month paid contracts for content creation.";
   const nextStepFirst = Boolean(hub && (!stage1Order || openContract));
   const regionOptions = regionsForCountry(hub?.creator.country || "US");
   const stage2Options = (hub?.catalog || []).filter((p) => p.stage2 && (hub?.creator.country === "US" || !p.usOnly));
@@ -385,14 +391,154 @@ export function HubApp() {
           </section>
         ) : null}
 
-        {hub ? (
+        {hub && onboardingAgreement ? (
+          <section className="onboard">
+            <div className="wrap">
+              <ol className="onboard-steps" aria-label="Onboarding progress">
+                <li className="done">Welcome</li>
+                <li className="current">Partnership</li>
+                <li>Creator Kit</li>
+              </ol>
+              <p className="eyebrow">MVP Creator Partner</p>
+              <h1>Welcome, {hub.creator.full_name}.</h1>
+              <p className="onboard-lead">You have been accepted. Review the Partnership Agreement, then select the Creator Kit you will create content with.</p>
+              <ul className="onboard-summary">
+                <li>Accept the Partnership Agreement before selecting your Creator Kit.</li>
+                <li>The Stage 1 Creator Kit is any mix of eligible items within the kit allowance.</li>
+                <li>Within 45 days of delivery, upload 5 stills and 1 video of at least 30 seconds.</li>
+                <li>Your 10% follower code and 15% commission unlock after you accept.</li>
+              </ul>
+              {stage1Contract ? (
+                <CreatorAgreementPanel
+                  contractId={stage1Contract.id}
+                  title={stage1Contract.title}
+                  defaultName={hub.creator.full_name}
+                  onSigned={afterSigned}
+                />
+              ) : (
+                <p role="status">Preparing your agreement…</p>
+              )}
+            </div>
+          </section>
+        ) : null}
+
+        {hub && onboardingWelcome ? (
+          <section className="onboard">
+            <div className="wrap partner-welcome">
+              <ol className="onboard-steps" aria-label="Onboarding progress">
+                <li className="current">Welcome</li>
+                <li className="done">Partnership</li>
+                <li>Creator Kit</li>
+              </ol>
+              <p className="onboard-confirm" role="status">Partnership Agreement signed.</p>
+              <p className="eyebrow">MVP Creator Partner</p>
+              <h1>Welcome to the partnership.</h1>
+              <p className="onboard-lead">Your follower code is ready. Share it when you choose. You earn 15% commission on qualifying orders.</p>
+              <div className="partner-code">
+                <p className="mc-k">10% follower code</p>
+                <p className="code-value">{hub.creator.discount_code || "Preparing your code"}</p>
+                {hub.creator.discount_code ? <button type="button" className="btn outline" onClick={() => copyValue("code", hub.creator.discount_code || "")}>{copied === "code" ? "Copied" : "Copy code"}</button> : null}
+                <p className="partner-link">{hub.creator.referral_link || "Your referral link appears with your code."}</p>
+                {hub.creator.referral_link ? <button type="button" className="btn outline" onClick={() => copyValue("link", hub.creator.referral_link || "")}>{copied === "link" ? "Copied" : "Copy link"}</button> : null}
+                <p>You earn 15% commission on the net product subtotal of orders placed with your code.</p>
+              </div>
+              <p className="hub-partner-note">{paidPartnershipLine} Any invitation is invite-only and at MVP&apos;s discretion.</p>
+              <button type="button" className="btn" onClick={() => { setKitOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Choose your Creator Kit</button>
+            </div>
+          </section>
+        ) : null}
+
+        {hub && onboardingPack ? (
+          <section className="onboard">
+            <div className="wrap">
+              <ol className="onboard-steps" aria-label="Onboarding progress">
+                <li className="done">Welcome</li>
+                <li className="done">Partnership</li>
+                <li className="current">Creator Kit</li>
+              </ol>
+              <h1>Select your Creator Kit.</h1>
+              <p className="onboard-lead">Choose the pieces you will create content with.</p>
+              <div className="partner-code">
+                <p className="mc-k">Your 10% follower code</p>
+                <p>{hub.creator.discount_code || "Preparing your code"}</p>
+                {hub.creator.referral_link ? <p className="partner-link">{hub.creator.referral_link}</p> : null}
+              </div>
+              <article className="mc mc-bag">
+                <div className="mc-body">
+                  {checkoutStep === 1 ? (
+                    <>
+                      <Stage1BagPicker
+                        products={hub.catalog}
+                        items={stage1Bag}
+                        selections={stage1Selections}
+                        country={(hub.creator.country === "CA" || hub.creator.country === "AU" ? hub.creator.country : "US")}
+                        sports={hub.creator.sports}
+                        idPrefix="onboard-s1"
+                        onChange={(next, nextSelections) => {
+                          setStage1Bag(next);
+                          setStage1Selections(nextSelections);
+                        }}
+                      />
+                      <KitAllowance total={bagTotalUsd(stage1Bag)} />
+                      <button type="button" className="btn s2" disabled={stage1Bag.length === 0} onClick={() => setCheckoutStep(2)}>Continue to shipping</button>
+                    </>
+                  ) : (
+                    <div className="checkout-grid">
+                      <form className="ship-form" onSubmit={(event) => { event.preventDefault(); placeOrder("s1"); }}>
+                        <p className="mc-k">Shipping Details</p>
+                        <div className="ship-row">
+                          <label>First name<input autoComplete="given-name" value={shipping.firstName} onChange={(e) => setShipping({ ...shipping, firstName: e.target.value })} /></label>
+                          <label>Last name<input autoComplete="family-name" value={shipping.lastName} onChange={(e) => setShipping({ ...shipping, lastName: e.target.value })} /></label>
+                        </div>
+                        <label>Street address<input autoComplete="address-line1" value={shipping.address1} onChange={(e) => setShipping({ ...shipping, address1: e.target.value })} /></label>
+                        <label>Apartment / suite<input autoComplete="address-line2" value={shipping.address2} onChange={(e) => setShipping({ ...shipping, address2: e.target.value })} /></label>
+                        <div className="ship-row">
+                          <label>City<input autoComplete="address-level2" value={shipping.city} onChange={(e) => setShipping({ ...shipping, city: e.target.value })} /></label>
+                          <label>State / province
+                            <select autoComplete="address-level1" value={shipping.province} onChange={(e) => setShipping({ ...shipping, province: e.target.value })}>
+                              <option value="">Select</option>
+                              {regionOptions.map((region) => <option key={region.code} value={region.code}>{region.name}</option>)}
+                            </select>
+                          </label>
+                        </div>
+                        <div className="ship-row">
+                          <label>ZIP / postcode<input autoComplete="postal-code" value={shipping.zip} onChange={(e) => setShipping({ ...shipping, zip: e.target.value })} /></label>
+                          <label>Country<input autoComplete="country" value={hub.creator.country === "CA" ? "Canada" : hub.creator.country === "AU" ? "Australia" : "United States"} readOnly /></label>
+                        </div>
+                        <label>Phone<input autoComplete="tel" value={shipping.phone} onChange={(e) => setShipping({ ...shipping, phone: e.target.value })} /></label>
+                        <button type="button" className="text-link" onClick={() => setCheckoutStep(1)}>Back to Creator Kit</button>
+                      </form>
+                      <div>
+                        <Stage1OrderSummary
+                          items={stage1Bag}
+                          onRemove={(key) => setStage1Bag((current) => current.flatMap((item) => {
+                            if (bagItemKey(item) !== key) return [item];
+                            const quantity = bagItemQuantity(item) - 1;
+                            return quantity > 0 ? [{ ...item, quantity }] : [];
+                          }))}
+                        />
+                        <button type="button" className="btn s2 place-order" disabled={placing || stage1Bag.length === 0 || !shippingReady()} onClick={() => placeOrder("s1")}>{placing ? "Confirming…" : "Confirm order"}</button>
+                      </div>
+                    </div>
+                  )}
+                  {notice ? <p role="status">{notice}</p> : null}
+                </div>
+              </article>
+            </div>
+          </section>
+        ) : null}
+
+        {hub && !onboardingAgreement && !onboardingWelcome && !onboardingPack ? (
           <div className={nextStepFirst ? "hub-stack next-first" : "hub-stack"}>
             <section className="hub-intro">
               <div className="wrap">
                 <p className="eyebrow">MVP Creator Hub</p>
-                <h1>You made<br /><em>the team.</em></h1>
-                <p className="sub">{hub.creator.full_name}. Upload your latest shoots or check your personal code and payouts.</p>
-                <p className="club-note">MVP Creators Club: early access to new drops and limited small-batch releases, eligibility for Quarterly Creator Spotlights, and priority fast-track to Stage 2 and Stage 3. A one-off US$200 bonus applies only when a piece of content scales past US$1,000 in paid ad spend.</p>
+                <h1>Welcome,<br /><em>{hub.creator.full_name.split(/\s+/)[0]}.</em></h1>
+                <p className="sub">You are an MVP Creator Partner. Upload your latest shoots or check your personal code and payouts.</p>
+                {hub.creator.stage === "s1" || hub.creator.stage === "s2" ? (
+                  <p className="hub-partner-note">{paidPartnershipLine} Any invitation is invite-only and at MVP&apos;s discretion.</p>
+                ) : null}
+                <p className="club-note">MVP Creators Club includes early access to new drops and limited small-batch releases, and eligibility for Quarterly Creator Spotlights. A one-off US$200 bonus applies only when a piece of content scales past US$1,000 in paid ad spend.</p>
               </div>
             </section>
             {notice ? <p className="wrap" role="status">{notice}</p> : null}
@@ -530,37 +676,22 @@ export function HubApp() {
                 </div>
                 {openContract ? (
                 <article className="mc" style={{ marginBottom: 24 }}>
-                    <h3>My Signed Agreement</h3>
-                    {hub.contracts.map((contract) => (
-                      <div key={contract.id} style={{ marginBottom: 16 }}>
-                        <div className="agr">
-                          <span className="doc" aria-hidden="true">PDF</span>
-                          <div>
-                            <p className="mc-title">{contract.title}</p>
-                            <p className="mc-meta"><span className={`dot${contract.status === "signed" ? " done" : ""}`} />{contract.status === "signed" ? `Signed ${contract.signed_at ? new Date(contract.signed_at).toLocaleDateString() : ""}` : "Awaiting signature"}</p>
-                          </div>
-                        </div>
-                        <p className="mc-foot">
-                          <a className="lnk" href={`/api/agreements/${contract.id}`} target="_blank" rel="noreferrer">View</a>
-                          <a className="lnk faint" href={`/api/agreements/${contract.id}?download=1`}>Download</a>
-                        </p>
-                      </div>
-                    ))}
-                    <div>
-                      <label className="mc-meta plain">Type your full name to e-sign
-                        <input value={signedName} onChange={(e) => setSignedName(e.target.value)} style={{ width: "100%", marginTop: 8, minHeight: 48, padding: "10px 12px", border: "1px solid rgba(1,51,8,.28)", background: "#FAF8F2" }} />
-                      </label>
-                      <button type="button" className="btn s2" onClick={() => signContract(openContract.id)}>Sign {openContract.title}</button>
-                    </div>
+                    <h3>Partnership Agreement</h3>
+                    <CreatorAgreementPanel
+                      contractId={openContract.id}
+                      title={openContract.title}
+                      defaultName={hub.creator.full_name}
+                      onSigned={afterSigned}
+                    />
                 </article>
                 ) : null}
                 <article className="mc mc-bag">
-                    <h3>My Gift Order</h3>
+                    <h3>My Creator Kit</h3>
                     <div className="mc-body">
                       {stage1Order ? (
                         <div className="order-confirmed">
                           <p className="mc-k">{stage1Order.shopify_order_ref ? `Order ${stage1Order.shopify_order_ref}` : "Order confirmed"}</p>
-                          <p className="mc-title big">Your Stage 1 Creator Pack is confirmed.</p>
+                          <p className="mc-title big">Your Stage 1 Creator Kit is confirmed.</p>
                           <p className="mc-meta"><span className={`dot${stage1Order.status === "delivered" ? " done" : ""}`} />{giftHubStatus(stage1Order.status, stage1Order.tracking_number)}</p>
                           <p className="mc-meta plain">Placed {stage1Order.created_at ? new Date(stage1Order.created_at).toLocaleString() : ""}</p>
                           <ul className="order-lines">
@@ -579,10 +710,9 @@ export function HubApp() {
                         </div>
                       ) : (
                         <>
-                          <p className="checkout-steps"><span className={checkoutStep === 1 ? "is-on" : ""}>Step 1 · Choose your Stage 1 Creator Pack</span><span className={checkoutStep === 2 ? "is-on" : ""}>Step 2 · Pack Summary &amp; Shipping</span></p>
-                          <p className="mc-title big">{checkoutStep === 1 ? "Build your Stage 1 Creator Pack." : "Confirm shipping and place your order."}</p>
-                          {checkoutStep === 1 ? <p className="mc-meta plain">Any mix of eligible Stage 1 items totalling US$250 RRP or under. Mix Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle. You may add the same piece more than once.</p> : null}
-                          {stage1Declined ? <p className="mc-meta plain">The previous gift request was declined or cancelled. You can place the order again after checking sizing and shipping.</p> : null}
+                          <p className="mc-title big">{checkoutStep === 1 ? "Select your Stage 1 Creator Kit." : "Confirm shipping."}</p>
+                          {checkoutStep === 1 ? <p className="mc-meta plain">Any mix of eligible Stage 1 items. Mix Golf, Boxing &amp; MMA, Racquet Sports, Heritage Leather Balls, and Lifestyle. You may add the same piece more than once.</p> : null}
+                          {stage1Declined ? <p className="mc-meta plain">The previous order was declined or cancelled. You can place the order again after checking sizing and shipping.</p> : null}
                           {checkoutStep === 1 ? (
                             <>
                               <Stage1BagPicker
@@ -597,8 +727,8 @@ export function HubApp() {
                                   setStage1Selections(nextSelections);
                                 }}
                               />
-                              <p className="bag-meter">{bagItemCount(stage1Bag)} {bagItemCount(stage1Bag) === 1 ? "item" : "items"} · ${formatUsd(bagTotalUsd(stage1Bag))} / $250 USD RRP{bagTotalUsd(stage1Bag) >= STAGE1_BAG_LIMIT_USD ? " · US$250 RRP limit reached" : ` ($${formatUsd(Math.max(0, STAGE1_BAG_LIMIT_USD - bagTotalUsd(stage1Bag)))} remaining)`}</p>
-                              <button type="button" className="btn s2" disabled={stage1Bag.length === 0} onClick={() => setCheckoutStep(2)}>Continue to Shipping</button>
+                              <KitAllowance total={bagTotalUsd(stage1Bag)} />
+                              <button type="button" className="btn s2" disabled={stage1Bag.length === 0} onClick={() => setCheckoutStep(2)}>Continue to shipping</button>
                             </>
                           ) : (
                             <div className="checkout-grid">
@@ -624,7 +754,7 @@ export function HubApp() {
                                   <label>Country<input autoComplete="country" value={hub.creator.country === "CA" ? "Canada" : hub.creator.country === "AU" ? "Australia" : "United States"} readOnly /></label>
                                 </div>
                                 <label>Phone<input autoComplete="tel" value={shipping.phone} onChange={(e) => setShipping({ ...shipping, phone: e.target.value })} /></label>
-                                <button type="button" className="text-link" onClick={() => setCheckoutStep(1)}>Back to Creator Pack</button>
+                                <button type="button" className="text-link" onClick={() => setCheckoutStep(1)}>Back to Creator Kit</button>
                               </form>
                               <div>
                                 <Stage1OrderSummary
@@ -635,7 +765,7 @@ export function HubApp() {
                                     return quantity > 0 ? [{ ...item, quantity }] : [];
                                   }))}
                                 />
-                                <button type="button" className="btn s2 place-order" disabled={placing || stage1Bag.length === 0 || !shippingReady()} onClick={() => placeOrder("s1")}>{placing ? "Placing order…" : "Place Order"}</button>
+                                <button type="button" className="btn s2 place-order" disabled={placing || stage1Bag.length === 0 || !shippingReady()} onClick={() => placeOrder("s1")}>{placing ? "Confirming…" : "Confirm order"}</button>
                               </div>
                             </div>
                           )}
@@ -643,12 +773,12 @@ export function HubApp() {
                       )}
                       {(hub.creator.stage === "s2" || hub.creator.stage === "paid") && !stage2Order ? (
                         <div style={{ marginTop: 18 }}>
-                          <p className="mc-k gold">Stage 2 · Larger-Value Gift Unlock</p>
-                          <p className="mc-title">Choose a premium MVP item.</p>
-                          <p className="mc-meta plain">Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags &amp; Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program.</p>
-                          {stage2Declined ? <p className="mc-meta plain">The previous Stage 2 gift request was declined. You can place the order again.</p> : null}
+                          <p className="mc-k gold">Stage 2 · Creator Kit</p>
+                          <p className="mc-title">Choose a premium MVP piece.</p>
+                          <p className="mc-meta plain">Stage 2 is invite-only, after Stage 1 content is complete. It includes Golf Bags and Heavy Punching Bags.</p>
+                          {stage2Declined ? <p className="mc-meta plain">The previous Stage 2 order was declined. You can place the order again.</p> : null}
                           <select value={stage2Pick} onChange={(e) => { setStage2Pick(e.target.value); setStage2Selection({}); }} style={{ width: "100%", minHeight: 48, marginTop: 8 }}>
-                            <option value="">Select a Stage 2 gift</option>
+                            <option value="">Select a Stage 2 piece</option>
                             {stage2Options.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
                           </select>
                           {stage2Product ? (
@@ -676,7 +806,7 @@ export function HubApp() {
                               <label>Phone<input autoComplete="tel" value={shipping.phone} onChange={(e) => setShipping({ ...shipping, phone: e.target.value })} /></label>
                             </div>
                           </div>
-                          <button type="button" className="btn s2" disabled={placing || !stage2Pick || !shippingReady()} onClick={() => placeOrder("s2")}>{placing ? "Placing order…" : "Place Order"}</button>
+                          <button type="button" className="btn s2" disabled={placing || !stage2Pick || !shippingReady()} onClick={() => placeOrder("s2")}>{placing ? "Confirming…" : "Confirm order"}</button>
                         </div>
                       ) : null}
                       {stage2Order ? <p className="mc-meta plain" style={{ marginTop: 16 }}>Stage 2 · {giftLabel(stage2Order.product_title, stage2Order.variant_title)} · {giftHubStatus(stage2Order.status, stage2Order.tracking_number)}{stage2Order.shopify_order_ref ? ` · ${stage2Order.shopify_order_ref}` : ""}</p> : null}
@@ -704,11 +834,10 @@ export function HubApp() {
 
                   {!openContract ? (
                   <article className="mc">
-                    <h3>My Signed Agreement</h3>
+                    <h3>Partnership Agreement</h3>
                     {hub.contracts.map((contract) => (
                       <div key={contract.id} style={{ marginBottom: 16 }}>
                         <div className="agr">
-                          <span className="doc" aria-hidden="true">PDF</span>
                           <div>
                             <p className="mc-title">{contract.title}</p>
                             <p className="mc-meta"><span className={`dot${contract.status === "signed" ? " done" : ""}`} />{contract.status === "signed" ? `Signed ${contract.signed_at ? new Date(contract.signed_at).toLocaleDateString() : ""}` : "Awaiting signature"}</p>
@@ -729,11 +858,11 @@ export function HubApp() {
 
             <section className="ladder">
               <div className="wrap">
-                <p className="eyebrow center">Your progression</p>
+                <p className="eyebrow center">How the partnership works</p>
                 <ol>
-                  <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Creator Pack + 15% Commission</h3><p>Any mix of eligible items totalling US$250 RRP or under. Upload 5 unique stills in use + 1 unboxing or product-in-use video (min. 30s, clean files) within 45 days — no public post required.</p></li>
-                  <li className={hub.creator.stage === "s2" ? "current" : ""}><span className="lvl">Stage 2</span><h3>Larger-Value Gift Unlock</h3><p>Invite-only for creators who meet Stage 1 content requirements to a high standard. Unlocks premium MVP items (including Golf Bags &amp; Punching Bags), with creators who continue submitting high-quality content considered for our Paid Ambassador Program.</p></li>
-                  <li className={hub.creator.stage === "paid" ? "current" : ""}><span className="lvl">Stage 3</span><h3>Paid Ambassador Program (3–6 months)</h3><p>Invite-only 3–6 month paid contracts for content creation for standout creators, at MVP&apos;s discretion.</p></li>
+                  <li className={hub.creator.stage === "s1" ? "current" : ""}><span className="lvl">Stage 1</span><h3>Creator Kit and your code</h3><p>Select a Creator Kit, then upload 5 stills and 1 video within 45 days. A public post is not required. Your code gives followers 10% off, and you earn 15% commission.</p></li>
+                  <li className={hub.creator.stage === "s2" ? "current" : ""}><span className="lvl">Stage 2</span><h3>A larger kit, by invitation</h3><p>If Stage 1 content is complete, MVP may invite you to Stage 2, which includes Golf Bags and Heavy Punching Bags. Stage 2 is invite-only and at MVP&apos;s discretion.</p></li>
+                  <li className={hub.creator.stage === "paid" ? "current" : ""}><span className="lvl">Stage 3</span><h3>Paid Ambassador Program</h3><p>{paidPartnershipLine} This is invite-only and at MVP&apos;s discretion.</p></li>
                 </ol>
               </div>
             </section>

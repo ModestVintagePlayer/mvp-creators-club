@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { currentCreator } from "@/lib/auth";
+import { stage1AgreementSigned } from "@/lib/onboarding";
 import { sqlOne } from "@/lib/db";
 import { assertSameOrigin, bad, cleanText, json } from "@/lib/http";
 import { newId } from "@/lib/ids";
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
   if (blocked) return blocked;
   const creator = await currentCreator();
   if (!creator) return bad("Please sign in to the Creator Hub.", 401);
+  if (!(await stage1AgreementSigned(creator.id))) return bad("Please accept your Partnership Agreement first.");
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const filename = cleanText(body?.filename, 180);

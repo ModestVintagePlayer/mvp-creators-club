@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { currentCreator } from "@/lib/auth";
+import { stage1AgreementSigned } from "@/lib/onboarding";
 import { assertSameOrigin, bad, json } from "@/lib/http";
 import { UPLOAD_CHUNK_BYTES, chunkDir, chunkPath } from "@/lib/uploads";
 
@@ -13,6 +14,7 @@ export async function POST(request: Request) {
   if (blocked) return blocked;
   const creator = await currentCreator();
   if (!creator) return bad("Please sign in to the Creator Hub.", 401);
+  if (!(await stage1AgreementSigned(creator.id))) return bad("Please accept your Partnership Agreement first.");
 
   const uploadId = request.headers.get("x-upload-id") || "";
   const index = Number(request.headers.get("x-chunk-index"));

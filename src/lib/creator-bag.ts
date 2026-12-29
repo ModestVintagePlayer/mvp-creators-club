@@ -130,7 +130,7 @@ export function bagSummary(items: Stage1BagItem[]): string {
 }
 
 export function bagLabel(items: Stage1BagItem[]): string {
-  if (items.length === 0) return "Stage 1 Creator Pack";
+  if (items.length === 0) return "Stage 1 Creator Kit";
   return items
     .map((item) => {
       const label = giftLabel(item.productTitle, item.variantTitle);
@@ -193,12 +193,12 @@ export function resolveStage1BagItems(
   const items: Stage1BagItem[] = [];
   for (const input of inputs) {
     const productId = (input.productId || "").trim();
-    if (!productId) return { items: [], error: "Please choose Stage 1 Creator Pack items from the current catalog." };
+    if (!productId) return { items: [], error: "Please choose Stage 1 Creator Kit items from the current catalog." };
     const product = catalog.find((entry) => entry.id === productId) || null;
-    if (!product) return { items: [], error: "Please choose Stage 1 Creator Pack items from the current catalog." };
+    if (!product) return { items: [], error: "Please choose Stage 1 Creator Kit items from the current catalog." };
     if (!product.inStock) return { items: [], error: `${product.title} is currently out of stock.` };
     if (!isStage1Eligible(product)) {
-      return { items: [], error: `${product.title} is not eligible for the Stage 1 Creator Pack.` };
+      return { items: [], error: `${product.title} is not eligible for the Stage 1 Creator Kit.` };
     }
     const chosen = resolveChosenVariant(product, (input.variantId || "").trim());
     if (chosen.error || !chosen.variant) {
@@ -230,12 +230,12 @@ export function validateStage1Bag(
   catalog: CatalogProduct[],
   country: Region,
 ): { ok: true; totalRrpUsd: number } | { ok: false; error: string } {
-  if (bagItemCount(items) < 1) return { ok: false, error: "Please add at least one Stage 1 Creator Pack item." };
+  if (bagItemCount(items) < 1) return { ok: false, error: "Please add at least one Stage 1 Creator Kit item." };
   for (const item of items) {
     const product = catalog.find((entry) => entry.id === item.productId);
-    if (!product) return { ok: false, error: "Please choose Stage 1 Creator Pack items from the current catalog." };
+    if (!product) return { ok: false, error: "Please choose Stage 1 Creator Kit items from the current catalog." };
     if (!isStage1Eligible(product)) {
-      return { ok: false, error: `${product.title} is not eligible for the Stage 1 Creator Pack.` };
+      return { ok: false, error: `${product.title} is not eligible for the Stage 1 Creator Kit.` };
     }
     if (blockedForRegion(product, country)) {
       return { ok: false, error: `${product.title} is available for US shipping only.` };
@@ -243,7 +243,7 @@ export function validateStage1Bag(
   }
   const totalRrpUsd = bagTotalUsd(items);
   if (totalRrpUsd > STAGE1_BAG_LIMIT_USD) {
-    return { ok: false, error: "The Stage 1 Creator Pack must total US$250 RRP or under." };
+    return { ok: false, error: "The Stage 1 Creator Kit must stay within the kit allowance." };
   }
   return { ok: true, totalRrpUsd };
 }
@@ -254,7 +254,7 @@ export function stage1AddBlockReason(
   _catalog: CatalogProduct[],
   country: Region,
 ): string | null {
-  if (!isStage1Eligible(product)) return "Not eligible for the Stage 1 Creator Pack";
+  if (!isStage1Eligible(product)) return "Not eligible for the Stage 1 Creator Kit";
   if (blockedForRegion(product, country)) return "Available for US shipping only";
   if (!product.inStock) return "Currently out of stock";
   const rrp = productRrpUsd(product);

@@ -18,5 +18,7 @@ export async function GET(request: Request) {
   const session = await createSession("creator", creator.id);
   const response = redirectTo("/hub");
   response.headers.append("set-cookie", sessionCookie("creator", session));
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  response.headers.append("set-cookie", `mvp_hub_preview=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`);
   return response;
 }
